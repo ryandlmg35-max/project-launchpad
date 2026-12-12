@@ -1733,6 +1733,7 @@ function SpaceGroupTerminal() {
         lastError={cloud.lastError}
         onSignIn={cloud.signIn}
         onSignUp={cloud.signUp}
+        onSignInWithGoogle={cloud.signInWithGoogle}
         onSignOut={cloud.signOut}
         onUploadNow={cloud.uploadNow}
         onRestoreNow={cloud.restoreNow}

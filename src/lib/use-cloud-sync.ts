@@ -140,6 +140,14 @@ export function useCloudSync({ empire, hydrated, onRestore }: Options) {
     return { error: null, needsConfirmation: !data.session };
   }, []);
 
+  const signInWithGoogle = useCallback(async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    return error?.message ?? null;
+  }, []);
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
   }, []);
@@ -152,6 +160,7 @@ export function useCloudSync({ empire, hydrated, onRestore }: Options) {
     lastError,
     signIn,
     signUp,
+    signInWithGoogle,
     signOut,
     uploadNow,
     restoreNow,
