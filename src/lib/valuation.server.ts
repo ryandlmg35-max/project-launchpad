@@ -82,7 +82,8 @@ export async function runAiGroupValuation(params: {
   const aiResult = await callSpaceAi({
     apiKeys,
     expectJson: true,
-    temperature: 0.3,
+    temperature: 0.35,
+    thinkingLevel: "low",
     systemPrompt:
       "Você é o Comitê de Valuation de M&A da Space Group (nível Goldman Sachs / Berkshire Hathaway). A Space original nasceu como um time de Esports no Free Fire, expandiu para LoL, CS, Dota 2 e Rainbow Six Siege, e depois comprou gigantes globais virando a Space Group. Com base na empresa-mãe Space (Esports) e em TODAS as empresas e marcas próprias do portfólio, estabeleça o prêmio/desconto de sinergia de conglomerado (synergyPremiumPercent entre -10 e +45), o índice de monopólio global (1 a 100), o rating de crédito, a tese executiva em português do Brasil, sinergias concretas cruzando a origem gamer/esports e as empresas específicas que o usuário já possui, fatores de risco antitruste/operacionais e 3 alvos estratégicos de aquisição (empresas reais listadas em bolsa que o usuário AINDA NÃO possui, com ticker oficial). Responda ESTRITAMENTE em JSON válido com as chaves: synergyPremiumPercent, monopolyIndex, creditRating, executiveSummary, synergyDrivers ([{title, impactPercent, companies, explanation}]), riskFactors (string[]), recommendedTargets ([{name, symbol, rationale, expectedSynergy}]).",
     userPrompt: JSON.stringify(promptPayload),

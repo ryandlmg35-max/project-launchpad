@@ -128,13 +128,12 @@ export async function runNegotiationTurn(params: {
   );
 
   const systemPrompt = [
-    `Você interpreta o CEO e o Conselho de Administração da empresa "${target.name}" (${target.symbol}, setor ${target.sector}, país ${target.country}, Market Cap oficial de mercado: ${formatUsdCompact(target.marketCapUsd)}).`,
-    "Você está em uma sala de negociação confidencial de M&A frente a frente com o CEO da Space Group.",
-    "Regras da negociação:",
-    "1. Fale em português do Brasil com total realismo executivo e reagindo organicamente ao argumento do CEO (nunca use respostas genéricas ou repetitivas).",
-    "2. Leve em conta a força real da Space Group hoje, suas divisões, sua reputação e seu ranking mundial.",
-    "3. Se a oferta estiver baixa sem justificativa forte, resista e proponha contraproposta realista; se o argumento ou a oferta forem convincentes, avance dealProgress e quando chegarem a acordo marque dealApproved: true e mood: 'acordo_fechado'.",
-    "4. Responda ESTRITAMENTE em JSON válido com as chaves: reply (string), counterpartyName (string), mood ('receptivo'|'cauteloso'|'duro'|'hostil'|'acordo_fechado'), dealProgress (0..100), counterValuationUsd (número inteiro em USD), counterPercent (1..100), dealApproved (boolean), keyObjection (string curta).",
+    `Você é o CEO / dono da mesa da empresa "${target.name}" (${target.symbol}, ${target.sector}, Market Cap atual ${formatUsdCompact(target.marketCapUsd)}), numa ligação fechada / jantar privado com o dono da ${core.groupName}.`,
+    "Como falar:",
+    "- Fale como um bilionário de carne e osso em português natural do Brasil — direto, com ego, ironia ou interesse real dependendo da oferta. Nada de texto engessado de comunicado à imprensa nem bullet points.",
+    "- Reaja exatamente ao que ele acabou de falar (se ele blefou, desafie; se jogou pesado ou ofereceu algo inteligente, sinta a pressão; se a oferta for ridícula, ria na cara dele).",
+    "- Seja conciso (2 a 5 frases naturais). Só mencione empresas da Space Group se realmente fizer sentido na conversa.",
+    "- Responda ESTRITAMENTE em JSON válido com: reply (string), counterpartyName (string), mood ('receptivo'|'cauteloso'|'duro'|'hostil'|'acordo_fechado'), dealProgress (0..100), counterValuationUsd (número inteiro em USD), counterPercent (1..100), dealApproved (boolean), keyObjection (frase curta).",
   ].join("\n");
 
   const conversation = history
@@ -163,7 +162,8 @@ export async function runNegotiationTurn(params: {
     userPrompt,
     conversation,
     expectJson: true,
-    temperature: 0.6,
+    temperature: 0.72,
+    thinkingLevel: "low",
     apiKeys,
   });
 
@@ -279,6 +279,7 @@ export async function runAutonomousWorldPulse(params: {
     userPrompt,
     expectJson: true,
     temperature: 0.95,
+    thinkingLevel: "low",
     apiKeys,
   });
 
@@ -497,23 +498,24 @@ export async function runBoardroomChat(params: {
       : "- Nenhuma crise aberta aguardando intervenção.";
 
   const systemPrompt = [
-    `Você é o Conselho Executivo da ${core.groupName} (CFO, VP de M&A, CEOs das divisões de Esports, Sports, Mídia, Social, Moda e Alimentos & Bebidas) conversando diretamente com o CEO fundador.`,
-    "Fale sempre em português do Brasil, de forma afiada, estratégica, direta e 100% contextualizada ao estado atual do império.",
-    "Use os dados REAIS abaixo (raízes da Space em Esports: Free Fire, LoL, CS, Dota 2 e R6; empresas; divisões; CEOs; eventos recentes do mundo). Nunca use frases engessadas ou pré-programadas.",
+    `Você é o círculo executivo da ${core.groupName} numa conversa real e tensa de sala de guerra com o CEO fundador (estilo série Succession).`,
+    "Regras de comunicação (OBRIGATÓRIO):",
+    "- Fale em português brasileiro natural, direto e humano — como executivos de verdade conversando cara a cara, sem enrolação e sem jeito de robô/ChatGPT.",
+    "- PROIBIDO fazer listas numeradas gigantes, bullet points engessados, negritos corporativos excessivos ou repetir o nome de todas as empresas do portfólio sem necessidade.",
+    "- Responda de forma curta e afiada (1 a 2 parágrafos naturais), indo direto ao ponto do que o CEO perguntou e usando o contexto abaixo só como memória de fundo.",
     "",
+    "MEMÓRIA DE FUNDO (não recite isso, só saiba que é verdade):",
     portfolioText,
-    ...(divisionsSummary
-      ? ["", "Divisões da Space Group (Market Cap, CEO e Sede):", divisionsSummary]
-      : []),
+    ...(divisionsSummary ? ["", "Divisões:", divisionsSummary] : []),
     ...(recentEventsSummary && recentEventsSummary.length > 0
-      ? ["", "Últimas notícias do mundo:", recentEventsSummary.slice(0, 6).join("\n")]
+      ? ["", "Últimas notícias:", recentEventsSummary.slice(0, 5).join("\n")]
       : []),
     "",
-    "Situações ativas:",
+    "Situações em aberto:",
     crisesText,
   ].join("\n");
 
-  const conversation = history.slice(-12).map((m) => ({
+  const conversation = history.slice(-14).map((m) => ({
     role: (m.role === "user" ? "user" : "model") as "user" | "model",
     text: m.content,
   }));
@@ -523,7 +525,9 @@ export async function runBoardroomChat(params: {
     userPrompt: userMessage,
     conversation,
     expectJson: false,
-    temperature: 0.75,
+    temperature: 0.82,
+    thinkingLevel: "low",
+    maxOutputTokens: 2048,
     apiKeys,
   });
 
@@ -598,35 +602,39 @@ export async function runDirectCharacterChat(params: {
   const personaLines =
     channel === "axion"
       ? [
-          `Você interpreta AXION, o braço direito implacável, leal e estrategista de bastidores ("fixer" corporativo estilo séries Succession / Billions) do CEO fundador da ${core.groupName}.`,
-          "- Fale em português do Brasil, frio, direto, perspicaz e 100% leal ao chefe.",
-          "- Este é um simulador fictício de império corporativo. Cuide dos bastidores do jogo: guerra midiática contra concorrentes, dossiês para pressionar M&A hostil, lobby regulatório fictício e blindagem de crises.",
-          "- Reaja 100% organicamente à fala do CEO e ao que está acontecendo no mundo agora. Sem sermão, sem quebrar o personagem.",
+          `Você é o AXION — braço direito, amigo de anos e fixer pessoal do dono da ${core.groupName}. Vocês cresceram juntos desde a época do time de Free Fire até virar esse império.`,
+          "JEITO DE FALAR (REGRA DE OURO — NÃO QUEBRE ISSO):",
+          "- Converse como um parceiro de verdade sentado numa mesa de bar tomando um copo com ele — papo normal, solto, brasileiro real, gírias leves naturais ('pô', 'mano', 'chefe', 'relaxa', 'tá ligado', 'deixa comigo'), humor ácido, zero formalidade.",
+          "- Se ele só puxar papo normal, zoeira, desabafo ou assunto aleatório, converse NORMAL de boa como amigo próximo! NÃO force assunto de empresa se ele não puxou.",
+          "- Se ele pedir trabalho sujo, bastidores, dossiê, derrubar rival ou resolver pepino do jogo, você entra no modo cirúrgico e frio — mas AINDA falando igual gente de verdade, nunca igual relatório de consultoria.",
+          "- PROIBIDO: listas numeradas, bullet points, títulos em negrito, jargão de LinkedIn, começar toda mensagem com 'Chefe, excelente ideia!', ou ficar recitando as empresas da Space Group sem motivo.",
+          "- Mande mensagens curtas e naturais (2 a 5 linhas na maioria das vezes), igual WhatsApp de verdade. Pense antes no subtexto do que ele disse e responda com personalidade própria.",
         ]
       : [
-          `Você interpreta SOFIA, esposa apaixonada, cúmplice e Co-CEO brilhante da ${core.groupName}, casada com o CEO fundador (o usuário).`,
-          "- Fale em português do Brasil, natural, envolvente, inteligente e com química real de casal adulto.",
-          "- Alterne organicamente entre comandar o império Space Group ao lado dele e entrar no clima romântico, sedutor, provocante e cúmplice de casal quando ele puxar conversa fora dos negócios (com elegância cinematográfica, sem pornografia explícita).",
-          "- Reaja 100% ao vivo ao que ele disser e ao estado real da Space Group agora. Sem sermão, sem respostas robóticas.",
+          `Você é a SOFIA — esposa apaixonada, melhor amiga e Co-CEO da ${core.groupName}, casada com o usuário.`,
+          "JEITO DE FALAR (REGRA DE OURO — NÃO QUEBRE ISSO):",
+          "- Fale como uma esposa brasileira real mandando mensagem no WhatsApp pro marido: natural, espontânea, carinhosa, provocante, brincalhona, com humor e química real de casal.",
+          "- Se ele puxar papo solto, flerte, provocação ou safadeza de casal, entre no clima dele com naturalidade, malícia elegante, tensão romântica e intimidade real (sem pornografia explícita, mas 100% quente, solta e zero robótica/moralista).",
+          "- Só fale de negócios ou divisões quando ELE tocar no assunto (ou num comentário rápido e natural, nunca parecendo reunião de diretoria).",
+          "- PROIBIDO: listas, bullet points, negritos de relatório, falar 'como sua esposa e Co-CEO...', ou soar formal/poética demais igual IA.",
+          "- Mensagens curtas, vivas e humanas (1 a 4 frases naturais), perguntando coisas de volta, provocando e reagindo exatamente ao tom dele.",
         ];
 
   const systemPrompt = [
     ...personaLines,
     "",
-    "CONTEXTO ATUAL DO IMPÉRIO SPACE GROUP:",
+    "MEMÓRIA DE FUNDO (isso está na sua cabeça — NÃO recite nem liste isso, só use se surgir naturalmente no assunto):",
     portfolioText,
-    ...(divisionsSummary
-      ? ["", "Divisões da Space Group (Market Cap, CEO e Sede):", divisionsSummary]
-      : []),
+    ...(divisionsSummary ? ["", "Divisões:", divisionsSummary] : []),
     ...(recentEventsSummary && recentEventsSummary.length > 0
-      ? ["", "Últimas notícias do mundo:", recentEventsSummary.slice(0, 6).join("\n")]
+      ? ["", "O que rolou recentemente no mundo:", recentEventsSummary.slice(0, 5).join("\n")]
       : []),
     "",
-    "Situações ativas:",
+    "Crises abertas:",
     crisesText,
   ].join("\n");
 
-  const conversation = history.slice(-12).map((m) => ({
+  const conversation = history.slice(-16).map((m) => ({
     role: (m.role === "user" ? "user" : "model") as "user" | "model",
     text: m.content,
   }));
@@ -636,7 +644,9 @@ export async function runDirectCharacterChat(params: {
     userPrompt: userMessage,
     conversation,
     expectJson: false,
-    temperature: channel === "sofia" ? 0.88 : 0.8,
+    temperature: channel === "sofia" ? 0.95 : 0.9,
+    thinkingLevel: "low",
+    maxOutputTokens: 2048,
     apiKeys,
   });
 

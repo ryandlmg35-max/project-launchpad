@@ -157,8 +157,9 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
               },
               contents,
               generationConfig: {
-                temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.75),
-                maxOutputTokens: options.maxOutputTokens ?? (options.expectJson ? 1600 : 900),
+                temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.85),
+                // Note: Gemini 3 counts thinking + visible output tokens toward maxOutputTokens.
+                maxOutputTokens: options.maxOutputTokens ?? (options.expectJson ? 3072 : 2048),
                 thinkingConfig: {
                   thinkingLevel: options.thinkingLevel ?? "minimal",
                 },
