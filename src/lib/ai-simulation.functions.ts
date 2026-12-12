@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { probeAiKeyPool } from "./ai-provider.server";
+import { getServerAiAvailability, probeAiKeyPool } from "./ai-provider.server";
 import {
-  generateRandomCorporateEvent,
   resolveCorporateEvent,
+  runAutonomousWorldPulse,
   runBoardroomChat,
   runDirectCharacterChat,
   runNegotiationTurn,
@@ -44,6 +44,7 @@ const CorporateEventSchema = z.object({
   category: z.string().min(1),
   briefing: z.string().min(1),
   createdAt: z.string(),
+  mode: z.enum(["autonomous", "challenge"]).default("challenge"),
   options: z.array(
     z.object({
       id: z.string(),
@@ -53,6 +54,10 @@ const CorporateEventSchema = z.object({
     }),
   ),
   status: z.enum(["active", "resolved"]),
+});
+
+export const getAiStatus = createServerFn({ method: "GET" }).handler(async () => {
+  return getServerAiAvailability();
 });
 
 export const negotiateAcquisition = createServerFn({ method: "POST" })
@@ -67,7 +72,7 @@ export const negotiateAcquisition = createServerFn({ method: "POST" })
         reputationScore: z.number().finite().min(0).max(100),
         offerValuationUsd: z.number().finite().positive(),
         offerPercent: z.number().finite().min(1).max(100),
-        userMessage: z.string().trim().min(1).max(1000),
+        userMessage: z.string().trim().min(1).max(1200),
         history: z
           .array(
             z.object({
@@ -81,6 +86,7 @@ export const negotiateAcquisition = createServerFn({ method: "POST" })
             }),
           )
           .max(30),
+        divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -89,7 +95,7 @@ export const negotiateAcquisition = createServerFn({ method: "POST" })
     return runNegotiationTurn(data);
   });
 
-export const generateCorporateEvent = createServerFn({ method: "POST" })
+export const triggerWorldPulse = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -98,13 +104,16 @@ export const generateCorporateEvent = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
-        previousTitles: z.array(z.string()).max(30),
+        divisionsSummary: z.string().max(2500).optional(),
+        recentEventsSummary: z.array(z.string()).max(20),
+        recentChatsSummary: z.string().max(2500).default(""),
+        forceMode: z.enum(["autonomous", "challenge"]).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    return generateRandomCorporateEvent(data);
+    return runAutonomousWorldPulse(data);
   });
 
 export const resolveEventDecision = createServerFn({ method: "POST" })
@@ -114,10 +123,11 @@ export const resolveEventDecision = createServerFn({ method: "POST" })
         core: SpaceCoreSchema,
         acquisitions: z.array(AcquiredCompanySchema).max(200),
         event: CorporateEventSchema,
-        decisionText: z.string().trim().min(2).max(800),
+        decisionText: z.string().trim().min(2).max(1000),
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -135,7 +145,8 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
-        activeEvents: z.array(CorporateEventSchema).max(10),
+        activeEvents: z.array(CorporateEventSchema).max(15),
+        recentEventsSummary: z.array(z.string()).max(15).optional(),
         history: z
           .array(
             z.object({
@@ -147,7 +158,7 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
             }),
           )
           .max(30),
-        userMessage: z.string().trim().min(1).max(1200),
+        userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })
@@ -167,7 +178,8 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
-        activeEvents: z.array(CorporateEventSchema).max(10),
+        activeEvents: z.array(CorporateEventSchema).max(15),
+        recentEventsSummary: z.array(z.string()).max(15).optional(),
         history: z
           .array(
             z.object({
@@ -179,7 +191,7 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
             }),
           )
           .max(30),
-        userMessage: z.string().trim().min(1).max(1200),
+        userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })

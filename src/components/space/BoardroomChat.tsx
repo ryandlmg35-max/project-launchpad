@@ -22,7 +22,6 @@ interface ChannelMeta {
   badgeText: string;
   description: string;
   placeholder: string;
-  quickPrompts: string[];
   accentBorder: string;
   accentBg: string;
   accentText: string;
@@ -36,13 +35,7 @@ const CHANNELS: readonly ChannelMeta[] = [
     badgeText: "LINHA CRIPTOGRAFADA • BASTIDORES",
     description:
       "Operações pesadas de bastidores, dossiês de concorrentes, pressão hostil em M&A e contenção de crises.",
-    placeholder: "Dê uma ordem direta ao Axion (bastidores, rivais, lobby, pressão em M&A)...",
-    quickPrompts: [
-      "Axion, monta um dossiê sobre a Disney e a Meta pra derrubar o valor delas antes da nossa oferta.",
-      "Preciso abafar a investigação antitruste sem sujar o nome da Space Group. Qual é o plano?",
-      "Vaza uma pauta estratégica na imprensa para pressionar o CEO da Apple a sentar na mesa comigo.",
-      "Quero neutralizar o maior rival da Space Esports no mundial de Free Fire e CS.",
-    ],
+    placeholder: "Escreva livremente para o Axion...",
     accentBorder: "border-gold/45",
     accentBg: "bg-gold/15",
     accentText: "text-gold",
@@ -54,13 +47,7 @@ const CHANNELS: readonly ChannelMeta[] = [
     badgeText: "PRIVADO • CO-CEO DA SPACE GROUP",
     description:
       "Sua esposa, parceira no império e Co-CEO da holding — negócios bilionários ou conversa a sós.",
-    placeholder: "Fale qualquer coisa com a Sofia (império, divisões ou clima a sós)...",
-    quickPrompts: [
-      "Amor, fecha a porta da sala — esquece as reuniões por 10 minutos e vem conversar comigo.",
-      "Sofia, qual divisão você acha que a gente deve escalar primeiro pra passar a Apple?",
-      "Hoje a noite é nossa na cobertura pra comemorar o crescimento da Space Group. O que você planejou?",
-      "Como estão os números da Space Moda e da Space Bebidas sob o seu olhar de Co-CEO?",
-    ],
+    placeholder: "Escreva livremente para a Sofia...",
     accentBorder: "border-rose-400/45",
     accentBg: "bg-rose-500/15",
     accentText: "text-rose-300",
@@ -71,14 +58,8 @@ const CHANNELS: readonly ChannelMeta[] = [
     roleLabel: "CFO • M&A • CEOs de Divisão",
     badgeText: "SALA DE GUERRA • DIRETORIA",
     description:
-      "Reunião formal com o CFO, VP de M&A e os CEOs das suas divisões para estratégia consolidada.",
-    placeholder: "Converse com toda a diretoria executiva da Space Group...",
-    quickPrompts: [
-      "Como dominar os mundiais de Free Fire, LoL, CS, Dota 2 e R6 integrando Netflix, SBT Games e Space Drinks?",
-      "Qual é o plano mais rápido para a Space Group passar a Apple e assumir o #1 mundial?",
-      "Crie uma campanha cruzando Space Esports, Warriors, Cowboys, Arsenal e Space Wear.",
-      "Qual empresa global devemos negociar agora para multiplicar nossas sinergias?",
-    ],
+      "Reunião direta com o CFO, VP de M&A e os CEOs das divisões sobre a situação atual da holding.",
+    placeholder: "Escreva livremente para o Conselho Executivo...",
     accentBorder: "border-primary/45",
     accentBg: "bg-primary/15",
     accentText: "text-primary",
@@ -199,10 +180,9 @@ export function BoardroomChat({
         </div>
 
         <div className="rounded-lg border border-border/60 bg-background/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
-          Todos os canais conhecem em tempo real suas <strong>divisões</strong>,{" "}
-          <strong>CEOs</strong>, <strong>empresas adquiridas</strong>,{" "}
-          <strong>posição no ranking mundial</strong> e <strong>crises ativas</strong> da{" "}
-          {groupName}.
+          Sem falas pré-programadas: <strong>Axion</strong>, <strong>Sofia</strong> e o{" "}
+          <strong>Conselho</strong> reagem ao vivo ao que você conversa e também podem mandar
+          mensagens espontâneas quando algo acontece no mundo da {groupName}.
         </div>
       </aside>
 
@@ -210,7 +190,6 @@ export function BoardroomChat({
       <div
         className={`flex flex-col overflow-hidden rounded-xl border ${currentMeta.accentBorder} bg-card/90 lg:col-span-8`}
       >
-        {/* Chat Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/60 p-4">
           <div className="flex items-center gap-3">
             <ChannelAvatar id={currentMeta.id} size="md" />
@@ -231,35 +210,35 @@ export function BoardroomChat({
             </div>
           </div>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onResetChannel(currentMeta.id)}
-            className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-destructive"
-            title="Limpar conversa deste canal"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Limpar
-          </Button>
-        </div>
-
-        {/* Quick Prompts */}
-        <div className="flex flex-wrap gap-1.5 border-b border-border/60 bg-background/30 px-4 py-2.5">
-          {currentMeta.quickPrompts.map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={isSending}
-              onClick={() => submit(q)}
-              className="rounded-full border border-border bg-card/85 px-3 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+          {messages.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onResetChannel(currentMeta.id)}
+              className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-destructive"
+              title="Limpar conversa deste canal"
             >
-              {q}
-            </button>
-          ))}
+              <Trash2 className="h-3.5 w-3.5" />
+              Limpar
+            </Button>
+          )}
         </div>
 
         {/* Messages */}
-        <div className="h-[440px] space-y-4 overflow-y-auto p-4">
+        <div className="h-[480px] space-y-4 overflow-y-auto p-4">
+          {messages.length === 0 && !isSending && (
+            <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+              <ChannelAvatar id={currentMeta.id} size="md" />
+              <p className="mt-3 font-display text-base font-semibold text-foreground">
+                Canal aberto com {currentMeta.name}
+              </p>
+              <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                Digite qualquer coisa abaixo para iniciar a conversa ao vivo — a IA responde 100% no
+                contexto real da {groupName} neste momento.
+              </p>
+            </div>
+          )}
+
           {messages.map((msg) => {
             const isUser = msg.role === "user";
             return (

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import {
   ArrowRight,
   CheckCircle2,
@@ -10,7 +11,6 @@ import {
   Loader2,
   MessageSquare,
   Send,
-  ShieldAlert,
   ShoppingBag,
   TrendingUp,
 } from "lucide-react";
@@ -53,6 +53,7 @@ interface AcquireModalProps {
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
   eventImpactPercent: number;
+  divisionsSummary: string;
   apiKeys: string[];
   onConfirm: (company: GlobalCompany, ownershipPercent: number, dealMarketCapUsd: number) => void;
 }
@@ -92,6 +93,7 @@ export function AcquireModal({
   spaceGroupMarketCapUsd,
   reputationScore,
   eventImpactPercent,
+  divisionsSummary,
   apiKeys,
   onConfirm,
 }: AcquireModalProps) {
@@ -111,7 +113,6 @@ export function AcquireModal({
   const [stakePercent, setStakePercent] = useState<number>(100);
   const [customBillions, setCustomBillions] = useState<string>("");
 
-  // AI Negotiation state
   const [chatInput, setChatInput] = useState("");
   const [messages, setMessages] = useState<NegotiationMessage[]>([]);
   const [lastTurn, setLastTurn] = useState<NegotiationTurnResult | null>(null);
@@ -126,15 +127,7 @@ export function AcquireModal({
     setMode("negotiate");
     setChatInput("");
     setLastTurn(null);
-    setMessages([
-      {
-        id: "neg-init",
-        role: "system",
-        speaker: "Mesa Confidencial de M&A",
-        content: `Sala de negociação aberta com o Conselho da ${company.name} (Market Cap oficial: ${formatUsdCompact(company.marketCapUsd)}). Defina sua oferta abaixo e faça seu pitch ao CEO/Conselho — ou use a aba "Compra Direta" para fechar imediatamente a valor de mercado.`,
-        timestamp: new Date().toISOString(),
-      },
-    ]);
+    setMessages([]);
   }, [company, open, minStake]);
 
   useEffect(() => {
@@ -179,7 +172,7 @@ export function AcquireModal({
   ]);
 
   const negotiateMutation = useMutation({
-    mutationFn: (pitch: string) => {
+    mutationFn: (vars: { pitch: string; historyBeforeTurn: NegotiationMessage[] }) => {
       if (!company) throw new Error("No company selected");
       return callNegotiate({
         data: {
@@ -191,26 +184,34 @@ export function AcquireModal({
           reputationScore,
           offerValuationUsd: effectiveMarketCapUsd,
           offerPercent: stakePercent,
-          userMessage: pitch,
-          history: messages,
+          userMessage: vars.pitch,
+          history: vars.historyBeforeTurn,
+          divisionsSummary,
           apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
         },
       });
     },
-    onSuccess: (res) => {
-      setLastTurn(res);
+    onSuccess: ({ result, error }) => {
+      if (error || !result) {
+        toast.error(error ?? "Falha na negociação com a IA.");
+        return;
+      }
+      setLastTurn(result);
       setMessages((prev) => [
         ...prev,
         {
           id: `cp-${Date.now()}`,
           role: "counterparty",
-          speaker: res.counterpartyName,
-          content: res.reply,
+          speaker: result.counterpartyName,
+          content: result.reply,
           timestamp: new Date().toISOString(),
-          offerValuationUsd: res.counterValuationUsd,
-          offerPercent: res.counterPercent,
+          offerValuationUsd: result.counterValuationUsd,
+          offerPercent: result.counterPercent,
         },
       ]);
+    },
+    onError: () => {
+      toast.error("Erro de conexão ao enviar proposta para a IA.");
     },
   });
 
@@ -219,27 +220,20 @@ export function AcquireModal({
   const sendPitch = (text: string) => {
     const cleaned = text.trim();
     if (!cleaned || negotiateMutation.isPending) return;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `usr-${Date.now()}`,
-        role: "user",
-        speaker: `CEO — ${core.groupName}`,
-        content: cleaned,
-        timestamp: new Date().toISOString(),
-        offerValuationUsd: effectiveMarketCapUsd,
-        offerPercent: stakePercent,
-      },
-    ]);
+    const historyBeforeTurn = [...messages];
+    const userMsg: NegotiationMessage = {
+      id: `usr-${Date.now()}`,
+      role: "user",
+      speaker: `CEO — ${core.groupName}`,
+      content: cleaned,
+      timestamp: new Date().toISOString(),
+      offerValuationUsd: effectiveMarketCapUsd,
+      offerPercent: stakePercent,
+    };
+    setMessages((prev) => [...prev, userMsg]);
     setChatInput("");
-    negotiateMutation.mutate(cleaned);
+    negotiateMutation.mutate({ pitch: cleaned, historyBeforeTurn });
   };
-
-  const quickPitches = [
-    `Queremos comprar ${stakePercent}% por ${formatUsdCompact(effectiveMarketCapUsd)} integrando vocês ao ecossistema Netflix, Marvel, Instagram, WhatsApp e nossos times (Warriors, Cowboys, Arsenal).`,
-    "Podemos fechar com desconto estratégico garantindo distribuição global gratuita no Instagram, WhatsApp e estádios da Space Group.",
-    "Se o Conselho recusar, vamos lançar uma oferta hostil direto aos acionistas hoje mesmo.",
-  ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -337,7 +331,7 @@ export function AcquireModal({
           </div>
         </div>
 
-        {/* Mode Switcher: Live AI Negotiation vs Direct Buy */}
+        {/* Mode Switcher */}
         <Tabs value={mode} onValueChange={(v) => setMode(v as "negotiate" | "direct")}>
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="negotiate" className="gap-1.5 text-xs">
@@ -375,16 +369,26 @@ export function AcquireModal({
             )}
 
             {/* Chat Feed */}
-            <div className="h-[220px] space-y-2.5 overflow-y-auto rounded-lg border border-border bg-background/50 p-3">
+            <div className="h-[240px] space-y-2.5 overflow-y-auto rounded-lg border border-border bg-background/50 p-3">
+              {messages.length === 0 && !negotiateMutation.isPending && (
+                <div className="flex h-full flex-col items-center justify-center px-4 text-center text-xs text-muted-foreground">
+                  <p className="font-semibold text-foreground">
+                    Mesa confidencial aberta com {company.name}
+                  </p>
+                  <p className="mt-1">
+                    Escreva sua proposta livremente abaixo — o CEO / Conselho responde ao vivo pela
+                    IA reagindo à oferta e ao poder atual da {core.groupName}.
+                  </p>
+                </div>
+              )}
+
               {messages.map((m) => (
                 <div
                   key={m.id}
                   className={`rounded-lg border p-2.5 text-xs leading-relaxed ${
                     m.role === "user"
                       ? "ml-8 border-primary/35 bg-primary/15 text-foreground"
-                      : m.role === "counterparty"
-                        ? "mr-8 border-gold/30 bg-card text-foreground"
-                        : "border-border/60 bg-muted/40 text-muted-foreground"
+                      : "mr-8 border-gold/30 bg-card text-foreground"
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
@@ -395,35 +399,16 @@ export function AcquireModal({
                       </span>
                     )}
                   </div>
-                  <p>{m.content}</p>
+                  <p className="whitespace-pre-wrap">{m.content}</p>
                 </div>
               ))}
               {negotiateMutation.isPending && (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                  Conselho da {company.name} deliberando sua proposta...
+                  Conselho da {company.name} analisando sua proposta...
                 </div>
               )}
               <div ref={chatEndRef} />
-            </div>
-
-            {/* Quick Persuasion Chips */}
-            <div className="flex flex-wrap gap-1.5">
-              {quickPitches.map((pitch, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={negotiateMutation.isPending}
-                  onClick={() => sendPitch(pitch)}
-                  className="rounded-md border border-border bg-muted/40 px-2.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                >
-                  {idx === 0
-                    ? "Pitch: Sinergia Ecossistema Space"
-                    : idx === 1
-                      ? "Pitch: Desconto por Mídia Global"
-                      : "Pressão: Oferta Hostil"}
-                </button>
-              ))}
             </div>
 
             {/* Pitch Input */}
@@ -438,7 +423,7 @@ export function AcquireModal({
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 disabled={negotiateMutation.isPending}
-                placeholder={`Fale com o CEO da ${company.name} para negociar preço e controle...`}
+                placeholder={`Fale livremente com o CEO da ${company.name}...`}
                 className="flex-1 text-xs"
               />
               <Button
@@ -468,9 +453,11 @@ export function AcquireModal({
                 <Button
                   size="sm"
                   onClick={() => {
-                    const finalPct = lastTurn.counterPercent;
-                    const finalVal = lastTurn.counterValuationUsd;
-                    onConfirm({ ...company, marketCapUsd: finalVal }, finalPct, finalVal);
+                    onConfirm(
+                      { ...company, marketCapUsd: lastTurn.counterValuationUsd },
+                      lastTurn.counterPercent,
+                      lastTurn.counterValuationUsd,
+                    );
                     onOpenChange(false);
                   }}
                   className="gap-1.5 bg-emerald text-background hover:bg-emerald/90"
@@ -505,7 +492,7 @@ export function AcquireModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-border/60 bg-background/70 p-3">
-                  <p className="text-[11px] text-muted-foreground">Novo Valuation Consolidado</p>
+                  <p className="text-[11px] text-muted-foreground">Nova Soma Consolidada</p>
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-sm font-bold text-foreground tabular-nums">
                     <span className="text-muted-foreground">
                       {formatUsdCompact(simulation.currentMarketCapUsd)}
@@ -538,14 +525,6 @@ export function AcquireModal({
                   )}
                 </div>
               </div>
-
-              {stakePercent >= 100 && (
-                <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-gold" />
-                  Aquisição de 100% destrava prêmio máximo de controle (+8,5%) e absorve a empresa
-                  como subsidiária integral.
-                </p>
-              )}
             </div>
 
             <DialogFooter className="gap-2">

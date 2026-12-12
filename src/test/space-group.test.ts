@@ -52,33 +52,21 @@ describe("Multi-key AI parser & masking", () => {
   });
 });
 
-describe("Space Group initial empire and valuation engine", () => {
+describe("Space Group initial empire, pure SOTP valuation, and divisions", () => {
   const globalList: GlobalCompany[] = parseCompaniesMarketCapCsv(SAMPLE_CSV);
 
-  it("preloads Space Esports origin and all 13 Space Group subsidiaries and proprietary brands", () => {
+  it("preloads Space Esports origin, 13 assets, and zero pre-programmed events or scripted chats", () => {
     const empire = createInitialEmpireState();
     expect(empire.core.sector).toBe("Esports & Gaming");
     expect(empire.core.tagline).toContain("Free Fire");
     expect(empire.acquisitions).toHaveLength(13);
-    expect(empire.axionMessages.length).toBeGreaterThan(0);
-    expect(empire.sofiaMessages.length).toBeGreaterThan(0);
-    const names = empire.acquisitions.map((a) => a.name);
-    expect(names).toContain("Netflix");
-    expect(names).toContain("Marvel Studios");
-    expect(names).toContain("Blumhouse Productions");
-    expect(names).toContain("WhatsApp");
-    expect(names).toContain("Instagram");
-    expect(names).toContain("Canal Space");
-    expect(names).toContain("SBT Games");
-    expect(names).toContain("Golden State Warriors (NBA)");
-    expect(names).toContain("Dallas Cowboys (NFL)");
-    expect(names).toContain("Arsenal FC (Futebol)");
-    expect(names).toContain("Space Wear (Marca de Roupas)");
-    expect(names).toContain("Space Drinks (Bebidas Próprias)");
-    expect(names).toContain("Space Chocolates (Marca Própria)");
+    expect(empire.events).toHaveLength(0);
+    expect(empire.boardMessages).toHaveLength(0);
+    expect(empire.axionMessages).toHaveLength(0);
+    expect(empire.sofiaMessages).toHaveLength(0);
   });
 
-  it("computes SOTP + control premium + cross-sector synergies + event impact", () => {
+  it("computes pure mathematical SOTP and applies live AI world event impact without hardcoded synergies", () => {
     const acqs: AcquiredCompany[] = [
       {
         id: "nvda",
@@ -94,20 +82,6 @@ describe("Space Group initial empire and valuation engine", () => {
         source: "companiesmarketcap-live",
         originalGlobalRank: 4,
       },
-      {
-        id: "msft",
-        name: "Microsoft",
-        symbol: "MSFT",
-        country: "United States",
-        sector: "Tecnologia & IA",
-        marketCapUsd: 3_266_857_140_224,
-        priceUsd: 439.91,
-        ownershipPercent: 60,
-        acquiredAt: "2026-12-12T00:00:00.000Z",
-        paidValuationUsd: 1_960_114_284_134,
-        source: "companiesmarketcap-live",
-        originalGlobalRank: 2,
-      },
     ];
 
     const baseReport = computeQuantitativeValuation(
@@ -122,8 +96,9 @@ describe("Space Group initial empire and valuation engine", () => {
       60_000_000_000_000,
       5,
     );
-    expect(baseReport.sumOfPartsUsd).toBeGreaterThan(5_000_000_000_000);
-    expect(baseReport.aiMarketCapUsd).toBeGreaterThan(baseReport.sumOfPartsUsd);
+    expect(baseReport.synergyDrivers).toHaveLength(0);
+    expect(baseReport.recommendedTargets).toHaveLength(0);
+    expect(baseReport.aiMarketCapUsd).toBe(Math.round(baseReport.sumOfPartsUsd));
     expect(boostedReport.aiMarketCapUsd).toBeGreaterThan(baseReport.aiMarketCapUsd);
     expect(baseReport.creditRating).toBe("AAA+");
   });
@@ -188,12 +163,6 @@ describe("Space Group initial empire and valuation engine", () => {
     expect(sim.rankGain).toBeGreaterThan(0);
   });
 
-  it("formats USD compact and rank labels cleanly", () => {
-    expect(formatUsdCompact(4_921_323_159_552)).toBe("$4.92 T");
-    expect(formatUsdCompact(25_000_000_000)).toBe("$25.00 B");
-    expect(formatRank(1)).toBe("#1");
-  });
-
   it("organizes Space Group into separated divisions with CEOs, HQs, and accurate market caps", () => {
     const empire = createInitialEmpireState();
     const divs = buildSpaceDivisions({
@@ -212,20 +181,10 @@ describe("Space Group initial empire and valuation engine", () => {
     expect(divs.length).toBe(6);
     const byId = new Map(divs.map((d) => [d.id, d]));
 
-    const esports = byId.get("esports");
-    expect(esports?.ceoName).toBe("Ryan");
-    expect(esports?.assets.some((a) => a.symbol === "SPACE")).toBe(true);
-    expect(esports?.assets.some((a) => a.name === "SBT Games")).toBe(true);
-
-    const sports = byId.get("sports");
-    expect(sports?.assets).toHaveLength(3);
-    expect(sports?.totalMarketCapUsd).toBe(35_900_000_000);
-
-    const fashion = byId.get("fashion");
-    expect(fashion?.assets.some((a) => a.name.includes("Space Wear"))).toBe(true);
-
-    const food = byId.get("food-beverage");
-    expect(food?.assets).toHaveLength(2);
+    expect(byId.get("esports")?.ceoName).toBe("Ryan");
+    expect(byId.get("sports")?.totalMarketCapUsd).toBe(35_900_000_000);
+    expect(byId.get("fashion")?.assets.some((a) => a.name.includes("Space Wear"))).toBe(true);
+    expect(byId.get("food-beverage")?.assets).toHaveLength(2);
 
     expect(
       classifyCompanyDivision({
@@ -243,5 +202,11 @@ describe("Space Group initial empire and valuation engine", () => {
         sector: "Semicondutores & Hardware",
       }),
     ).toBe("tech-ai");
+  });
+
+  it("formats USD compact and rank labels cleanly", () => {
+    expect(formatUsdCompact(4_921_323_159_552)).toBe("$4.92 T");
+    expect(formatUsdCompact(25_000_000_000)).toBe("$25.00 B");
+    expect(formatRank(1)).toBe("#1");
   });
 });

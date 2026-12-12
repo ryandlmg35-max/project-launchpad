@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  Activity,
   Brain,
   Building2,
   Crown,
@@ -27,7 +28,7 @@ import { DivisionsPanel } from "@/components/space/DivisionsPanel";
 import { EditDivisionModal } from "@/components/space/EditDivisionModal";
 import { EditSpaceCoreModal } from "@/components/space/EditSpaceCoreModal";
 import { EmpirePortfolio } from "@/components/space/EmpirePortfolio";
-import { EventsCenter } from "@/components/space/EventsCenter";
+import { EventsCenter, type WorldClockSpeed } from "@/components/space/EventsCenter";
 import { GlobalRankingTable } from "@/components/space/GlobalRankingTable";
 import { HeroTelemetry } from "@/components/space/HeroTelemetry";
 import { SpaceLogo } from "@/components/space/SpaceLogo";
@@ -38,8 +39,9 @@ import { loadSavedApiKeys, saveApiKeys } from "@/lib/ai-keys";
 import {
   chatWithBoardroom,
   chatWithExecutiveContact,
-  generateCorporateEvent,
+  getAiStatus,
   resolveEventDecision,
+  triggerWorldPulse,
 } from "@/lib/ai-simulation.functions";
 import { buildSpaceDivisions, type SpaceDivisionSummary } from "@/lib/divisions";
 import { formatPercent, formatRank, formatUsdCompact } from "@/lib/format";
@@ -72,6 +74,19 @@ const rankingQueryOptions = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
+const aiStatusQueryOptions = queryOptions({
+  queryKey: ["ai-server-status"],
+  queryFn: () => getAiStatus(),
+  staleTime: 5 * 60 * 1000,
+});
+
+function pickNextIntervalSeconds(speed: WorldClockSpeed): number {
+  if (speed === "fast") {
+    return 20 + Math.floor(Math.random() * 16); // 20–35s randomized
+  }
+  return 45 + Math.floor(Math.random() * 31); // 45–75s randomized
+}
+
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -79,32 +94,41 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Império global da Space Group: negocie e compre qualquer empresa do mundo com IA, enfrente crises reais, gerencie suas marcas próprias e dispute o #1 no ranking mundial oficial.",
+          "Império global da Space Group: mundo autônomo 100% guiado por IA, negociações M&A, divisões separadas, chats com Axion e Sofia e ranking mundial oficial.",
       },
       { property: "og:title", content: "Space Group — Holding Global & Monopólio Corporativo" },
       {
         property: "og:description",
         content:
-          "Terminal global de M&A da Space Group com IA em tempo real, negociações, eventos aleatórios e ranking oficial mundial.",
+          "Simulador corporativo vivo da Space Group com IA em tempo real, eventos autônomos e ranking mundial.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(rankingQueryOptions),
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.queryClient.ensureQueryData(rankingQueryOptions),
+      context.queryClient.ensureQueryData(aiStatusQueryOptions),
+    ]);
+  },
   component: SpaceGroupTerminal,
 });
 
 function SpaceGroupTerminal() {
   const qc = useQueryClient();
   const { data: rankingData } = useSuspenseQuery(rankingQueryOptions);
+  const { data: serverAiStatus } = useSuspenseQuery(aiStatusQueryOptions);
 
   const [empire, setEmpire] = useState<EmpireState>(() => createInitialEmpireState());
   const [apiKeys, setApiKeys] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<string>("divisions");
   const [absorbFullAcquisitions, setAbsorbFullAcquisitions] = useState(false);
-  const [autoEventsEnabled, setAutoEventsEnabled] = useState(true);
+
+  // Autonomous World Clock state
+  const [clockSpeed, setClockSpeed] = useState<WorldClockSpeed>("normal");
+  const [secondsToNextPulse, setSecondsToNextPulse] = useState<number | null>(null);
 
   const [selectedTarget, setSelectedTarget] = useState<GlobalCompany | null>(null);
   const [acquireOpen, setAcquireOpen] = useState(false);
@@ -115,18 +139,20 @@ function SpaceGroupTerminal() {
   const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
   const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
+
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const initialBootstrapRanRef = useRef(false);
+  const pulseInFlightRef = useRef(false);
 
   const callEvaluateAi = useServerFn(evaluateSpaceGroup);
   const callRefreshRanking = useServerFn(getGlobalRanking);
   const callRefreshQuotes = useServerFn(refreshPortfolioQuotes);
   const callSearchCompany = useServerFn(searchGlobalCompanies);
-  const callGenerateEvent = useServerFn(generateCorporateEvent);
+  const callWorldPulse = useServerFn(triggerWorldPulse);
   const callResolveEvent = useServerFn(resolveEventDecision);
   const callBoardChat = useServerFn(chatWithBoardroom);
   const callDirectContactChat = useServerFn(chatWithExecutiveContact);
 
-  // Hydrate persisted empire state & API key pool on client
   useEffect(() => {
     setEmpire(loadEmpireState());
     setApiKeys(loadSavedApiKeys());
@@ -137,6 +163,9 @@ function SpaceGroupTerminal() {
     if (!hydrated) return;
     saveEmpireState(empire);
   }, [empire, hydrated]);
+
+  const aiAvailable =
+    apiKeys.length > 0 || serverAiStatus.hasServerGeminiKeys || serverAiStatus.hasLovableGateway;
 
   const handleSaveApiKeys = (nextKeys: string[]) => {
     setApiKeys(nextKeys);
@@ -162,6 +191,7 @@ function SpaceGroupTerminal() {
   const activeValuation = useMemo(() => {
     if (
       empire.lastValuation &&
+      empire.lastValuation.engine !== "quantitative-engine" &&
       Math.abs(empire.lastValuation.sumOfPartsUsd - quantitativeValuation.sumOfPartsUsd) < 1e6 &&
       Math.abs((empire.lastValuation.eventImpactPercent ?? 0) - empire.eventImpactPercent) < 0.05
     ) {
@@ -223,6 +253,46 @@ function SpaceGroupTerminal() {
     [spaceDivisions],
   );
 
+  const recentEventsSummary = useMemo(
+    () =>
+      empire.events.slice(0, 10).map((e) => {
+        const delta = e.outcome ? ` [${formatPercent(e.outcome.valuationDeltaPercent, true)}]` : "";
+        return `- [${e.mode.toUpperCase()}] ${e.title}${delta}`;
+      }),
+    [empire.events],
+  );
+
+  const recentChatsSummary = useMemo(() => {
+    const snippets: string[] = [];
+    const lastAxion = empire.axionMessages.slice(-2);
+    const lastSofia = empire.sofiaMessages.slice(-2);
+    const lastBoard = empire.boardMessages.slice(-2);
+    for (const m of [...lastAxion, ...lastSofia, ...lastBoard]) {
+      snippets.push(`${m.speaker}: ${m.content.slice(0, 180)}`);
+    }
+    return snippets.join("\n");
+  }, [empire.axionMessages, empire.sofiaMessages, empire.boardMessages]);
+
+  // Live ref so async timers and callbacks NEVER read stale React state
+  const liveSnapshotRef = useRef({
+    empire,
+    apiKeys,
+    activeValuation,
+    rankedResult,
+    divisionsPromptSummary,
+    recentEventsSummary,
+    recentChatsSummary,
+  });
+  liveSnapshotRef.current = {
+    empire,
+    apiKeys,
+    activeValuation,
+    rankedResult,
+    divisionsPromptSummary,
+    recentEventsSummary,
+    recentChatsSummary,
+  };
+
   const sectorsCount = useMemo(() => {
     const s = new Set<string>([empire.core.sector]);
     empire.acquisitions.forEach((a) => s.add(a.sector));
@@ -240,6 +310,7 @@ function SpaceGroupTerminal() {
       core: SpaceCoreConfig;
       acquisitions: AcquiredCompany[];
       eventImpactPercent: number;
+      silent?: boolean;
     }) =>
       callEvaluateAi({
         data: {
@@ -247,10 +318,13 @@ function SpaceGroupTerminal() {
           acquisitions: vars.acquisitions,
           totalTop100MarketCapUsd: rankingData.meta.totalTop100MarketCapUsd,
           eventImpactPercent: vars.eventImpactPercent,
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+          apiKeys:
+            liveSnapshotRef.current.apiKeys.length > 0
+              ? liveSnapshotRef.current.apiKeys
+              : undefined,
         },
-      }),
-    onSuccess: (report) => {
+      }).then((report) => ({ report, silent: Boolean(vars.silent) })),
+    onSuccess: ({ report, silent }) => {
       setEmpire((prev) => {
         const nextHistory = [...prev.history];
         const last = nextHistory[nextHistory.length - 1];
@@ -259,65 +333,227 @@ function SpaceGroupTerminal() {
         }
         return { ...prev, lastValuation: report, history: nextHistory };
       });
-      toast.success(
-        report.engine !== "quantitative-engine"
-          ? `Valuation IA (${report.keySlotUsed ?? report.modelLabel}): ${formatUsdCompact(report.aiMarketCapUsd)}`
-          : `Valuation recalculado: ${formatUsdCompact(report.aiMarketCapUsd)}`,
-      );
+      if (!silent) {
+        toast.success(
+          report.engine !== "quantitative-engine"
+            ? `Valuation IA (${report.keySlotUsed ?? report.modelLabel}): ${formatUsdCompact(report.aiMarketCapUsd)}`
+            : `Soma das Partes: ${formatUsdCompact(report.aiMarketCapUsd)}`,
+        );
+      }
     },
     onError: () => {
-      toast.error("Não foi possível consultar a IA agora; mantendo cálculo quantitativo.");
+      toast.error("Não foi possível consultar a IA para Valuation agora.");
     },
   });
 
-  const generateEventMutation = useMutation({
-    mutationFn: () =>
-      callGenerateEvent({
+  const worldPulseMutation = useMutation({
+    mutationFn: async (vars?: { silentOnError?: boolean }) => {
+      pulseInFlightRef.current = true;
+      const snap = liveSnapshotRef.current;
+      const res = await callWorldPulse({
         data: {
-          core: empire.core,
-          acquisitions: empire.acquisitions,
-          spaceGroupRank: rankedResult.spaceGroupRank,
-          spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
-          reputationScore: empire.reputationScore,
-          previousTitles: empire.events.map((e) => e.title),
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+          core: snap.empire.core,
+          acquisitions: snap.empire.acquisitions,
+          spaceGroupRank: snap.rankedResult.spaceGroupRank,
+          spaceGroupMarketCapUsd: snap.activeValuation.aiMarketCapUsd,
+          reputationScore: snap.empire.reputationScore,
+          divisionsSummary: snap.divisionsPromptSummary,
+          recentEventsSummary: snap.recentEventsSummary,
+          recentChatsSummary: snap.recentChatsSummary,
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
-      }),
-    onSuccess: ({ event, aiMeta }) => {
-      setEmpire((prev) => ({
-        ...prev,
-        events: [event, ...prev.events].slice(0, 25),
-      }));
-      toast.warning(`Novo desafio na Space Group: ${event.title}`, {
-        description: aiMeta.keySlotUsed ? `Gerado via ${aiMeta.keySlotUsed}` : undefined,
       });
+      return { res, silentOnError: Boolean(vars?.silentOnError) };
     },
-    onError: () => toast.error("Não foi possível gerar novo evento agora."),
+    onSettled: () => {
+      pulseInFlightRef.current = false;
+    },
+    onSuccess: ({ res, silentOnError }) => {
+      if (res.error || !res.event) {
+        if (!silentOnError && res.error) {
+          toast.error(res.error);
+        }
+        return;
+      }
+
+      const ev = res.event;
+      const proactive = res.proactiveMessage;
+
+      setEmpire((prev) => {
+        let nextImpact = prev.eventImpactPercent;
+        let nextRep = prev.reputationScore;
+        let nextHistory = prev.history;
+        let nextLastVal = prev.lastValuation;
+
+        if (ev.mode === "autonomous" && ev.outcome) {
+          nextImpact = Number(
+            Math.min(
+              45,
+              Math.max(-45, prev.eventImpactPercent + ev.outcome.valuationDeltaPercent),
+            ).toFixed(1),
+          );
+          nextRep = Math.min(100, Math.max(0, prev.reputationScore + ev.outcome.reputationDelta));
+          const nextQuant = computeQuantitativeValuation(
+            prev.core,
+            prev.acquisitions,
+            rankingData.meta.totalTop100MarketCapUsd,
+            nextImpact,
+          );
+          nextHistory = [
+            ...prev.history.slice(-24),
+            {
+              timestamp: ev.outcome.resolvedAt,
+              label: `Pulso ${formatPercent(ev.outcome.valuationDeltaPercent, true)}`,
+              marketCapUsd: nextQuant.aiMarketCapUsd,
+              sumOfPartsUsd: nextQuant.sumOfPartsUsd,
+              companyCount: prev.acquisitions.length + 1,
+            },
+          ];
+          nextLastVal = null;
+        }
+
+        const nextBoard = [...prev.boardMessages];
+        const nextAxion = [...prev.axionMessages];
+        const nextSofia = [...prev.sofiaMessages];
+
+        if (proactive) {
+          const msgObj = {
+            id: `pro-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+            role: "assistant" as const,
+            speaker: proactive.speaker,
+            content: proactive.content,
+            timestamp: new Date().toISOString(),
+            aiMeta: res.aiMeta,
+          };
+          if (proactive.channel === "axion") nextAxion.push(msgObj);
+          else if (proactive.channel === "sofia") nextSofia.push(msgObj);
+          else nextBoard.push(msgObj);
+        }
+
+        return {
+          ...prev,
+          reputationScore: nextRep,
+          eventImpactPercent: nextImpact,
+          lastValuation: nextLastVal,
+          events: [ev, ...prev.events].slice(0, 40),
+          history: nextHistory,
+          boardMessages: nextBoard.slice(-35),
+          axionMessages: nextAxion.slice(-35),
+          sofiaMessages: nextSofia.slice(-35),
+        };
+      });
+
+      if (ev.mode === "autonomous" && ev.outcome) {
+        const delta = ev.outcome.valuationDeltaPercent;
+        const msg = `${ev.outcome.headline} (${formatPercent(delta, true)})`;
+        if (delta >= 0) {
+          toast.success(msg, { description: ev.affectedAsset });
+        } else {
+          toast.error(msg, { description: ev.affectedAsset });
+        }
+      } else {
+        toast.warning(`Novo desdobramento: ${ev.title}`, {
+          description: `${ev.affectedAsset} • Intervenção opcional em Crises & Mundo`,
+        });
+      }
+
+      if (proactive) {
+        toast.info(`Mensagem espontânea de ${proactive.speaker}`, {
+          description: proactive.content.slice(0, 100),
+        });
+      }
+    },
+    onError: () => {
+      toast.error("Erro ao executar pulso autônomo da IA.");
+    },
   });
+
+  const fireAutonomousPulse = useCallback(
+    (silentOnError = true) => {
+      if (pulseInFlightRef.current) return;
+      worldPulseMutation.mutate({ silentOnError });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // Automatic initial AI Valuation + first autonomous World Pulse on startup once AI is ready
+  useEffect(() => {
+    if (!hydrated || !aiAvailable || initialBootstrapRanRef.current) return;
+    initialBootstrapRanRef.current = true;
+
+    const timer = setTimeout(() => {
+      const snap = liveSnapshotRef.current;
+      if (!snap.empire.lastValuation) {
+        aiMutation.mutate({
+          core: snap.empire.core,
+          acquisitions: snap.empire.acquisitions,
+          eventImpactPercent: snap.empire.eventImpactPercent,
+          silent: true,
+        });
+      }
+      if (snap.empire.events.length === 0) {
+        fireAutonomousPulse(true);
+      }
+    }, 1800);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, aiAvailable]);
+
+  // Continuous Autonomous World Clock — runs freely in the background without any user clicks
+  useEffect(() => {
+    if (!hydrated || !aiAvailable || clockSpeed === "paused") {
+      setSecondsToNextPulse(null);
+      return;
+    }
+
+    let remaining = pickNextIntervalSeconds(clockSpeed);
+    setSecondsToNextPulse(remaining);
+
+    const ticker = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      remaining -= 1;
+      if (remaining <= 0) {
+        fireAutonomousPulse(true);
+        remaining = pickNextIntervalSeconds(clockSpeed);
+      }
+      setSecondsToNextPulse(remaining);
+    }, 1000);
+
+    return () => clearInterval(ticker);
+  }, [hydrated, aiAvailable, clockSpeed, fireAutonomousPulse]);
 
   const resolveEventMutation = useMutation({
     mutationFn: (vars: { event: CorporateEvent; decisionText: string }) => {
       setResolvingEventId(vars.event.id);
+      const snap = liveSnapshotRef.current;
       return callResolveEvent({
         data: {
-          core: empire.core,
-          acquisitions: empire.acquisitions,
+          core: snap.empire.core,
+          acquisitions: snap.empire.acquisitions,
           event: vars.event,
           decisionText: vars.decisionText,
-          spaceGroupRank: rankedResult.spaceGroupRank,
-          spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
-          reputationScore: empire.reputationScore,
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+          spaceGroupRank: snap.rankedResult.spaceGroupRank,
+          spaceGroupMarketCapUsd: snap.activeValuation.aiMarketCapUsd,
+          reputationScore: snap.empire.reputationScore,
+          divisionsSummary: snap.divisionsPromptSummary,
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
-      }).then((outcome) => ({ eventId: vars.event.id, outcome }));
+      }).then((res) => ({ eventId: vars.event.id, res }));
     },
-    onSuccess: ({ eventId, outcome }) => {
+    onSuccess: ({ eventId, res }) => {
       setResolvingEventId(null);
+      if (res.error || !res.outcome) {
+        toast.error(res.error ?? "Não foi possível resolver esta situação pela IA.");
+        return;
+      }
+      const outcome = res.outcome;
       setEmpire((prev) => {
         const nextImpact = Number(
           Math.min(
-            35,
-            Math.max(-35, prev.eventImpactPercent + outcome.valuationDeltaPercent),
+            45,
+            Math.max(-45, prev.eventImpactPercent + outcome.valuationDeltaPercent),
           ).toFixed(1),
         );
         const nextRep = Math.min(100, Math.max(0, prev.reputationScore + outcome.reputationDelta));
@@ -334,7 +570,7 @@ function SpaceGroupTerminal() {
           ...prev.history.slice(-24),
           {
             timestamp: outcome.resolvedAt,
-            label: `Evento ${formatPercent(outcome.valuationDeltaPercent, true)}`,
+            label: `Decisão ${formatPercent(outcome.valuationDeltaPercent, true)}`,
             marketCapUsd: nextQuant.aiMarketCapUsd,
             sumOfPartsUsd: nextQuant.sumOfPartsUsd,
             companyCount: prev.acquisitions.length + 1,
@@ -363,41 +599,40 @@ function SpaceGroupTerminal() {
     },
     onError: () => {
       setResolvingEventId(null);
-      toast.error("Falha ao processar decisão do evento.");
+      toast.error("Falha de conexão ao julgar decisão pela IA.");
     },
   });
 
   const chatMutation = useMutation({
-    mutationFn: async (vars: { channel: ChatChannelId; messageText: string }) => {
+    mutationFn: async (vars: {
+      channel: ChatChannelId;
+      messageText: string;
+      historyBeforeTurn: Array<{
+        id: string;
+        role: "user" | "assistant";
+        speaker: string;
+        content: string;
+        timestamp: string;
+      }>;
+    }) => {
       setSendingChatChannel(vars.channel);
-      const sourceThread =
-        vars.channel === "axion"
-          ? empire.axionMessages
-          : vars.channel === "sofia"
-            ? empire.sofiaMessages
-            : empire.boardMessages;
-
-      const cleanHistory = sourceThread.map((m) => ({
-        id: m.id,
-        role: m.role,
-        speaker: m.speaker,
-        content: m.content,
-        timestamp: m.timestamp,
-      }));
+      const snap = liveSnapshotRef.current;
+      const openEvents = snap.empire.events.filter((e) => e.status === "active");
 
       if (vars.channel === "boardroom") {
         const res = await callBoardChat({
           data: {
-            core: empire.core,
-            acquisitions: empire.acquisitions,
-            spaceGroupRank: rankedResult.spaceGroupRank,
-            spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
-            reputationScore: empire.reputationScore,
-            activeEvents,
-            history: cleanHistory,
+            core: snap.empire.core,
+            acquisitions: snap.empire.acquisitions,
+            spaceGroupRank: snap.rankedResult.spaceGroupRank,
+            spaceGroupMarketCapUsd: snap.activeValuation.aiMarketCapUsd,
+            reputationScore: snap.empire.reputationScore,
+            activeEvents: openEvents,
+            recentEventsSummary: snap.recentEventsSummary,
+            history: vars.historyBeforeTurn,
             userMessage: vars.messageText,
-            divisionsSummary: divisionsPromptSummary,
-            apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+            divisionsSummary: snap.divisionsPromptSummary,
+            apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
           },
         });
         return { channel: vars.channel, res };
@@ -406,22 +641,27 @@ function SpaceGroupTerminal() {
       const res = await callDirectContactChat({
         data: {
           channel: vars.channel,
-          core: empire.core,
-          acquisitions: empire.acquisitions,
-          spaceGroupRank: rankedResult.spaceGroupRank,
-          spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
-          reputationScore: empire.reputationScore,
-          activeEvents,
-          history: cleanHistory,
+          core: snap.empire.core,
+          acquisitions: snap.empire.acquisitions,
+          spaceGroupRank: snap.rankedResult.spaceGroupRank,
+          spaceGroupMarketCapUsd: snap.activeValuation.aiMarketCapUsd,
+          reputationScore: snap.empire.reputationScore,
+          activeEvents: openEvents,
+          recentEventsSummary: snap.recentEventsSummary,
+          history: vars.historyBeforeTurn,
           userMessage: vars.messageText,
-          divisionsSummary: divisionsPromptSummary,
-          apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+          divisionsSummary: snap.divisionsPromptSummary,
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
       });
       return { channel: vars.channel, res };
     },
     onSuccess: ({ channel, res }) => {
       setSendingChatChannel(null);
+      if (res.error || !res.reply) {
+        toast.error(res.error ?? "A IA não respondeu neste canal.");
+        return;
+      }
       const replyMsg = {
         id: `${channel}-${Date.now()}`,
         role: "assistant" as const,
@@ -432,17 +672,17 @@ function SpaceGroupTerminal() {
       };
       setEmpire((prev) => {
         if (channel === "axion") {
-          return { ...prev, axionMessages: [...prev.axionMessages.slice(-30), replyMsg] };
+          return { ...prev, axionMessages: [...prev.axionMessages.slice(-35), replyMsg] };
         }
         if (channel === "sofia") {
-          return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-30), replyMsg] };
+          return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-35), replyMsg] };
         }
-        return { ...prev, boardMessages: [...prev.boardMessages.slice(-30), replyMsg] };
+        return { ...prev, boardMessages: [...prev.boardMessages.slice(-35), replyMsg] };
       });
     },
     onError: () => {
       setSendingChatChannel(null);
-      toast.error("Falha ao enviar mensagem neste canal.");
+      toast.error("Falha de rede ao enviar mensagem neste canal.");
     },
   });
 
@@ -461,7 +701,11 @@ function SpaceGroupTerminal() {
     mutationFn: () =>
       callRefreshQuotes({
         data: {
-          items: empire.acquisitions.map((a) => ({ id: a.id, symbol: a.symbol, name: a.name })),
+          items: liveSnapshotRef.current.empire.acquisitions.map((a) => ({
+            id: a.id,
+            symbol: a.symbol,
+            name: a.name,
+          })),
         },
       }),
     onSuccess: ({ updates }) => {
@@ -499,49 +743,52 @@ function SpaceGroupTerminal() {
     dealMarketCapUsd: number,
   ) => {
     const now = new Date().toISOString();
-    let nextAcquisitions: AcquiredCompany[] = [];
+    const prevEmpire = liveSnapshotRef.current.empire;
 
-    setEmpire((prev) => {
-      const idx = prev.acquisitions.findIndex(
-        (a) =>
-          a.id === company.id ||
-          (a.symbol !== "N/A" &&
-            company.symbol !== "N/A" &&
-            a.symbol.toUpperCase() === company.symbol.toUpperCase()),
-      );
+    const idx = prevEmpire.acquisitions.findIndex(
+      (a) =>
+        a.id === company.id ||
+        (a.symbol !== "N/A" &&
+          company.symbol !== "N/A" &&
+          a.symbol.toUpperCase() === company.symbol.toUpperCase()),
+    );
 
-      const newRecord: AcquiredCompany = {
-        id: company.id,
-        name: company.name,
-        symbol: company.symbol,
-        country: company.country,
-        sector: company.sector,
-        marketCapUsd: dealMarketCapUsd,
-        priceUsd: company.priceUsd,
-        ownershipPercent,
-        acquiredAt: now,
-        paidValuationUsd: dealMarketCapUsd * (ownershipPercent / 100),
-        isPrivate: company.isPrivate,
-        source: company.source,
-        sourceUrl: company.sourceUrl,
-        originalGlobalRank: company.rank,
-      };
+    const newRecord: AcquiredCompany = {
+      id: company.id,
+      name: company.name,
+      symbol: company.symbol,
+      country: company.country,
+      sector: company.sector,
+      marketCapUsd: dealMarketCapUsd,
+      priceUsd: company.priceUsd,
+      ownershipPercent,
+      acquiredAt: now,
+      paidValuationUsd: dealMarketCapUsd * (ownershipPercent / 100),
+      isPrivate: company.isPrivate,
+      source: company.source,
+      sourceUrl: company.sourceUrl,
+      originalGlobalRank: company.rank,
+    };
 
-      nextAcquisitions = [...prev.acquisitions];
-      if (idx >= 0) {
-        nextAcquisitions[idx] = newRecord;
-      } else {
-        nextAcquisitions.push(newRecord);
-      }
+    const nextAcquisitions = [...prevEmpire.acquisitions];
+    if (idx >= 0) {
+      nextAcquisitions[idx] = newRecord;
+    } else {
+      nextAcquisitions.push(newRecord);
+    }
 
-      const nextQuant = computeQuantitativeValuation(
-        prev.core,
-        nextAcquisitions,
-        rankingData.meta.totalTop100MarketCapUsd,
-        prev.eventImpactPercent,
-      );
+    const nextQuant = computeQuantitativeValuation(
+      prevEmpire.core,
+      nextAcquisitions,
+      rankingData.meta.totalTop100MarketCapUsd,
+      prevEmpire.eventImpactPercent,
+    );
 
-      const nextHistory = [
+    setEmpire((prev) => ({
+      ...prev,
+      acquisitions: nextAcquisitions,
+      lastValuation: null,
+      history: [
         ...prev.history.slice(-24),
         {
           timestamp: now,
@@ -550,40 +797,32 @@ function SpaceGroupTerminal() {
           sumOfPartsUsd: nextQuant.sumOfPartsUsd,
           companyCount: nextAcquisitions.length + 1,
         },
-      ];
+      ],
+    }));
 
-      return {
-        ...prev,
-        acquisitions: nextAcquisitions,
-        lastValuation: null,
-        history: nextHistory,
-      };
-    });
+    toast.success(
+      `${company.name} (${ownershipPercent}%) incorporada à ${prevEmpire.core.groupName}!`,
+    );
 
-    toast.success(`${company.name} (${ownershipPercent}%) incorporada à ${empire.core.groupName}!`);
-
-    setTimeout(() => {
+    if (aiAvailable) {
       aiMutation.mutate({
-        core: empire.core,
+        core: prevEmpire.core,
         acquisitions: nextAcquisitions,
-        eventImpactPercent: empire.eventImpactPercent,
+        eventImpactPercent: prevEmpire.eventImpactPercent,
       });
-      // Automatically trigger a realistic market crisis/opportunity if auto-events is active and < 3 open
-      if (autoEventsEnabled && activeEvents.length < 3) {
-        generateEventMutation.mutate();
-      }
-    }, 100);
+    }
   };
 
   const handleDivest = (id: string) => {
-    const target = empire.acquisitions.find((a) => a.id === id);
+    const prevEmpire = liveSnapshotRef.current.empire;
+    const target = prevEmpire.acquisitions.find((a) => a.id === id);
     if (!target) return;
-    const nextAcqs = empire.acquisitions.filter((a) => a.id !== id);
+    const nextAcqs = prevEmpire.acquisitions.filter((a) => a.id !== id);
     const nextQuant = computeQuantitativeValuation(
-      empire.core,
+      prevEmpire.core,
       nextAcqs,
       rankingData.meta.totalTop100MarketCapUsd,
-      empire.eventImpactPercent,
+      prevEmpire.eventImpactPercent,
     );
     setEmpire((prev) => ({
       ...prev,
@@ -615,11 +854,12 @@ function SpaceGroupTerminal() {
   };
 
   const handleSaveCore = (nextCore: SpaceCoreConfig) => {
+    const prevEmpire = liveSnapshotRef.current.empire;
     const nextQuant = computeQuantitativeValuation(
       nextCore,
-      empire.acquisitions,
+      prevEmpire.acquisitions,
       rankingData.meta.totalTop100MarketCapUsd,
-      empire.eventImpactPercent,
+      prevEmpire.eventImpactPercent,
     );
     setEmpire((prev) => ({
       ...prev,
@@ -640,35 +880,50 @@ function SpaceGroupTerminal() {
   };
 
   const handleSendChatMessage = (channel: ChatChannelId, messageText: string) => {
+    const snap = liveSnapshotRef.current;
+    const sourceThread =
+      channel === "axion"
+        ? snap.empire.axionMessages
+        : channel === "sofia"
+          ? snap.empire.sofiaMessages
+          : snap.empire.boardMessages;
+
+    const historyBeforeTurn = sourceThread.map((m) => ({
+      id: m.id,
+      role: m.role,
+      speaker: m.speaker,
+      content: m.content,
+      timestamp: m.timestamp,
+    }));
+
     const userMsg = {
       id: `ceo-${Date.now()}`,
       role: "user" as const,
-      speaker: `CEO — ${empire.core.groupName}`,
+      speaker: `CEO — ${snap.empire.core.groupName}`,
       content: messageText,
       timestamp: new Date().toISOString(),
     };
 
     setEmpire((prev) => {
       if (channel === "axion") {
-        return { ...prev, axionMessages: [...prev.axionMessages.slice(-30), userMsg] };
+        return { ...prev, axionMessages: [...prev.axionMessages.slice(-35), userMsg] };
       }
       if (channel === "sofia") {
-        return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-30), userMsg] };
+        return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-35), userMsg] };
       }
-      return { ...prev, boardMessages: [...prev.boardMessages.slice(-30), userMsg] };
+      return { ...prev, boardMessages: [...prev.boardMessages.slice(-35), userMsg] };
     });
 
-    chatMutation.mutate({ channel, messageText });
+    chatMutation.mutate({ channel, messageText, historyBeforeTurn });
   };
 
   const handleResetChatChannel = (channel: ChatChannelId) => {
-    const fresh = createInitialEmpireState();
     setEmpire((prev) => {
-      if (channel === "axion") return { ...prev, axionMessages: fresh.axionMessages };
-      if (channel === "sofia") return { ...prev, sofiaMessages: fresh.sofiaMessages };
-      return { ...prev, boardMessages: fresh.boardMessages };
+      if (channel === "axion") return { ...prev, axionMessages: [] };
+      if (channel === "sofia") return { ...prev, sofiaMessages: [] };
+      return { ...prev, boardMessages: [] };
     });
-    toast.info("Conversa reiniciada.");
+    toast.info("Conversa limpa.");
   };
 
   const handleExport = () => {
@@ -699,7 +954,7 @@ function SpaceGroupTerminal() {
   const handleReset = () => {
     const fresh = createInitialEmpireState();
     setEmpire(fresh);
-    toast.info("Império restaurado para o portfólio oficial da Space Group (13 ativos).");
+    toast.info("Império restaurado para o portfólio base da Space Group.");
   };
 
   const handlePickRecommended = async (nameOrSymbol: string) => {
@@ -733,7 +988,7 @@ function SpaceGroupTerminal() {
                   variant="outline"
                   className="hidden sm:inline-flex border-primary/40 bg-primary/10 font-mono text-[10px] tracking-wider text-primary"
                 >
-                  HOLDING GLOBAL • M&amp;A IA
+                  HOLDING GLOBAL • IA AUTÔNOMA
                 </Badge>
               </div>
               <p className="font-mono text-[11px] text-muted-foreground">
@@ -744,6 +999,29 @@ function SpaceGroupTerminal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Live Autonomous World Clock Pill */}
+            <button
+              type="button"
+              onClick={() => setActiveTab("events")}
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition-colors ${
+                aiAvailable && clockSpeed !== "paused"
+                  ? "border-emerald/40 bg-emerald/10 text-emerald hover:bg-emerald/20"
+                  : "border-border bg-card/80 text-muted-foreground"
+              }`}
+              title="Motor Vivo do Mundo Autônomo (IA)"
+            >
+              <Activity
+                className={`h-3.5 w-3.5 ${worldPulseMutation.isPending ? "animate-spin" : ""}`}
+              />
+              {worldPulseMutation.isPending
+                ? "Pulso IA..."
+                : aiAvailable && secondsToNextPulse !== null
+                  ? `Mundo Vivo • ${secondsToNextPulse}s`
+                  : clockSpeed === "paused"
+                    ? "Mundo Pausado"
+                    : "IA Offline"}
+            </button>
+
             <div className="hidden xl:flex items-center gap-3 rounded-lg border border-border bg-card/80 px-3 py-1.5 font-mono text-xs">
               <span className="text-muted-foreground">RANK</span>
               <span className="font-bold text-gold tabular-nums">
@@ -761,13 +1039,17 @@ function SpaceGroupTerminal() {
               variant="outline"
               onClick={() => setKeysModalOpen(true)}
               className={`gap-1.5 text-xs ${
-                apiKeys.length > 0
+                aiAvailable
                   ? "border-emerald/40 bg-emerald/10 text-emerald hover:bg-emerald/20"
                   : "border-gold/40 bg-gold/10 text-gold hover:bg-gold/20"
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" />
-              {apiKeys.length > 0 ? `Chaves IA (${apiKeys.length})` : "Chaves IA"}
+              {apiKeys.length > 0
+                ? `Chaves IA (${apiKeys.length})`
+                : serverAiStatus.hasServerGeminiKeys
+                  ? `IA Cloud (${serverAiStatus.serverGeminiKeyCount})`
+                  : "Chaves IA"}
             </Button>
 
             <Button size="sm" onClick={() => setActiveTab("acquire")} className="gap-1.5 text-xs">
@@ -798,7 +1080,7 @@ function SpaceGroupTerminal() {
               variant="outline"
               className="h-8 w-8 text-muted-foreground hover:text-destructive"
               onClick={handleReset}
-              title="Restaurar portfólio inicial da Space Group"
+              title="Restaurar portfólio base da Space Group"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </Button>
@@ -815,7 +1097,6 @@ function SpaceGroupTerminal() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6">
-        {/* Hero Telemetry Cards */}
         <HeroTelemetry
           core={empire.core}
           valuation={activeValuation}
@@ -855,7 +1136,7 @@ function SpaceGroupTerminal() {
             </TabsTrigger>
             <TabsTrigger value="events" className="gap-1.5 py-2.5 text-xs">
               <Flame className="h-4 w-4 text-gold" />
-              Crises &amp; Eventos
+              Mundo &amp; Crises
               {activeEvents.length > 0 && (
                 <span className="ml-0.5 rounded-full bg-destructive px-1.5 py-0.2 font-mono text-[10px] font-bold text-white">
                   {activeEvents.length}
@@ -920,14 +1201,17 @@ function SpaceGroupTerminal() {
               events={empire.events}
               reputationScore={empire.reputationScore}
               eventImpactPercent={empire.eventImpactPercent}
-              autoEventsEnabled={autoEventsEnabled}
-              onToggleAutoEvents={setAutoEventsEnabled}
-              isGenerating={generateEventMutation.isPending}
+              clockSpeed={clockSpeed}
+              secondsToNextPulse={secondsToNextPulse}
+              aiAvailable={aiAvailable}
+              onChangeClockSpeed={setClockSpeed}
+              isPulsing={worldPulseMutation.isPending}
               resolvingEventId={resolvingEventId}
-              onGenerateEvent={() => generateEventMutation.mutate()}
+              onManualPulse={() => fireAutonomousPulse(false)}
               onResolveEvent={(event, decisionText) =>
                 resolveEventMutation.mutate({ event, decisionText })
               }
+              onOpenKeysModal={() => setKeysModalOpen(true)}
             />
           </TabsContent>
 
@@ -978,15 +1262,14 @@ function SpaceGroupTerminal() {
           </TabsContent>
         </Tabs>
 
-        {/* Footer attribution */}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 text-primary" />
             Space Group Monopoly Terminal • CompaniesMarketCap Live, Forbes 2026, Firecrawl &amp;
-            Gemini Multi-Key Failover
+            Mundo Autônomo 100% IA
           </span>
           <span className="font-mono">
-            Rotação automática de chaves IA • Portfólio salvo no navegador + JSON
+            Rotação automática de chaves • Sem roteiros pré-programados
           </span>
         </footer>
       </main>
@@ -1005,6 +1288,7 @@ function SpaceGroupTerminal() {
         spaceGroupMarketCapUsd={activeValuation.aiMarketCapUsd}
         reputationScore={empire.reputationScore}
         eventImpactPercent={empire.eventImpactPercent}
+        divisionsSummary={divisionsPromptSummary}
         apiKeys={apiKeys}
         onConfirm={handleConfirmAcquisition}
       />

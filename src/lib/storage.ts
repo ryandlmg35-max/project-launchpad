@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { AcquiredCompany, CorporateEvent, EmpireState, SpaceCoreConfig } from "./types";
+import type { AcquiredCompany, EmpireState, SpaceCoreConfig } from "./types";
 
-const STORAGE_KEY = "space-group-empire-state-v4";
+const STORAGE_KEY = "space-group-empire-state-v5";
 
 export const DEFAULT_SPACE_CORE: SpaceCoreConfig = {
   name: "Space",
@@ -249,67 +249,6 @@ export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
   ];
 }
 
-function createInitialEvent(nowIso: string): CorporateEvent {
-  return {
-    id: "evt-antitrust-launch",
-    title:
-      "Ofensiva Antitruste: FTC e União Europeia investigam integração Netflix + Instagram + WhatsApp",
-    severity: "regulatorio",
-    affectedAsset: "Instagram & WhatsApp",
-    category: "Antitruste Global",
-    briefing:
-      "Reguladores em Washington e Bruxelas abriram inquérito formal após a Space Group anunciar distribuição nativa de estreias da Marvel, Netflix e jogos do Arsenal, Warriors e Cowboys direto no WhatsApp e Instagram, além de exclusividade comercial da Space Drinks nos estádios. O mercado aguarda sua resposta como CEO hoje.",
-    createdAt: nowIso,
-    status: "active",
-    options: [
-      {
-        id: "opt-1",
-        label: "Dobrar a aposta: lançar o 'Space Prime Pass' global com lobby pesado",
-        riskLevel: "alto",
-        hint: "Alto risco regulatório, mas pode disparar o valuation se o mercado precificar domínio absoluto.",
-      },
-      {
-        id: "opt-2",
-        label: "Acordo estratégico: abrir 15% do inventário de mídia para concorrentes",
-        riskLevel: "baixo",
-        hint: "Reduz risco de multa bilionária e estabiliza a reputação institucional.",
-      },
-      {
-        id: "opt-3",
-        label: "Usar influência esportiva e cultural para virar a opinião pública a favor",
-        riskLevel: "medio",
-        hint: "Campanha coordenada com Warriors, Cowboys, Arsenal, SBT Games e Canal Space.",
-      },
-    ],
-  };
-}
-
-function createInitialAxionMessages(now: string) {
-  return [
-    {
-      id: "axion-welcome",
-      role: "assistant" as const,
-      speaker: "Axion — Braço Direito & Fixer",
-      content:
-        "Linha criptografada ativa, chefe. Já mapeei os pontos fracos dos concorrentes da Space Group e tenho dossiês prontos sobre os reguladores e rivais de mídia, esportes e tech. Se quiser derrubar o preço de algum alvo antes da compra, vazar notícia estratégica ou limpar alguma crise sem sujar seu nome, é só dar a ordem.",
-      timestamp: now,
-    },
-  ];
-}
-
-function createInitialSofiaMessages(now: string) {
-  return [
-    {
-      id: "sofia-welcome",
-      role: "assistant" as const,
-      speaker: "Sofia — Esposa & Co-CEO",
-      content:
-        "Oi, amor. Acabei de revisar os números das nossas divisões e já estamos botando pressão no topo do ranking mundial — quem diria que aquele time de Free Fire ia virar esse império todo com a gente no comando. Me conta: agora você quer falar de negócios comigo como Co-CEO ou fechar a porta da sala pra gente conversar a sós?",
-      timestamp: now,
-    },
-  ];
-}
-
 export function createInitialEmpireState(): EmpireState {
   const now = new Date().toISOString();
   const initialAcqs = createInitialAcquisitions(now);
@@ -318,38 +257,29 @@ export function createInitialEmpireState(): EmpireState {
     initialAcqs.reduce((acc, item) => acc + item.marketCapUsd * (item.ownershipPercent / 100), 0);
 
   return {
-    version: 2,
+    version: 5,
     core: { ...DEFAULT_SPACE_CORE },
     acquisitions: initialAcqs,
     lastValuation: null,
     reputationScore: 84,
     eventImpactPercent: 0,
-    events: [createInitialEvent(now)],
+    events: [],
     divisionOverrides: {},
-    boardMessages: [
-      {
-        id: "msg-welcome",
-        role: "assistant",
-        speaker: "Conselho Executivo — Space Group",
-        content:
-          "Bem-vindo à sala de comando da Space Group, CEO. A Space — que começou como time de Free Fire e dominou LoL, CS, Dota 2 e R6 — hoje lidera um conglomerado com 13 empresas e marcas próprias (Netflix, Instagram, WhatsApp, Marvel, Blumhouse, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates). Temos um desafio antitruste ativo em Crises & Eventos e o mercado global aberto para negociações. Qual é sua próxima jogada?",
-        timestamp: now,
-      },
-    ],
-    axionMessages: createInitialAxionMessages(now),
-    sofiaMessages: createInitialSofiaMessages(now),
+    boardMessages: [],
+    axionMessages: [],
+    sofiaMessages: [],
     history: [
       {
         timestamp: now,
-        label: "Space Esports (FF/LoL/CS)",
+        label: "Space Esports",
         marketCapUsd: DEFAULT_SPACE_CORE.baseValuationUsd,
         sumOfPartsUsd: DEFAULT_SPACE_CORE.baseValuationUsd,
         companyCount: 1,
       },
       {
         timestamp: now,
-        label: "Space Group (13 ativos)",
-        marketCapUsd: Math.round(sumParts * 1.24),
+        label: "Portfólio Base",
+        marketCapUsd: Math.round(sumParts),
         sumOfPartsUsd: Math.round(sumParts),
         companyCount: initialAcqs.length + 1,
       },
@@ -401,18 +331,12 @@ export function loadEmpireState(): EmpireState {
     if (!parsed.success) {
       return createInitialEmpireState();
     }
-    const now = new Date().toISOString();
     const data = parsed.data as EmpireState;
     return {
       ...data,
-      axionMessages:
-        Array.isArray(data.axionMessages) && data.axionMessages.length > 0
-          ? data.axionMessages
-          : createInitialAxionMessages(now),
-      sofiaMessages:
-        Array.isArray(data.sofiaMessages) && data.sofiaMessages.length > 0
-          ? data.sofiaMessages
-          : createInitialSofiaMessages(now),
+      boardMessages: Array.isArray(data.boardMessages) ? data.boardMessages : [],
+      axionMessages: Array.isArray(data.axionMessages) ? data.axionMessages : [],
+      sofiaMessages: Array.isArray(data.sofiaMessages) ? data.sofiaMessages : [],
     };
   } catch {
     return createInitialEmpireState();

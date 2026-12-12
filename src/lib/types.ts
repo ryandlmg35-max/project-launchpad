@@ -133,9 +133,23 @@ export interface CorporateEvent {
   category: string;
   briefing: string;
   createdAt: string;
+  mode: "autonomous" | "challenge";
   options: CorporateEventOption[];
   status: "active" | "resolved";
   outcome?: CorporateEventOutcome | undefined;
+}
+
+export interface WorldPulseResult {
+  event: CorporateEvent | null;
+  proactiveMessage?:
+    | {
+        channel: ChatChannelId;
+        speaker: string;
+        content: string;
+      }
+    | undefined;
+  aiMeta: AiExecutionMeta;
+  error?: string | undefined;
 }
 
 export type ChatChannelId = "boardroom" | "axion" | "sofia";

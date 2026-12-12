@@ -32,7 +32,7 @@ export function AiValuationPanel({
       {/* Top AI Committee Header */}
       <div className="space-glow-card rounded-xl border border-primary/35 bg-card/90 p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2 max-w-3xl">
+          <div className="max-w-3xl space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="border-primary/40 bg-primary/20 font-mono text-[10px] text-primary">
                 <Brain className="mr-1 h-3 w-3" />
@@ -58,10 +58,11 @@ export function AiValuationPanel({
               </span>
             </h2>
             <p className="text-sm leading-relaxed text-foreground/85">
-              {valuation.executiveSummary}
+              {valuation.executiveSummary ||
+                "Sem textos pré-programados — clique em 'Recalcular Valuation IA' (ou conecte suas chaves Gemini) para a IA analisar ao vivo todo o portfólio da Space Group e estabelecer sinergias, riscos e alvos sob medida."}
             </p>
             {valuation.fallbackReason && (
-              <p className="text-xs text-gold/90">Nota de motor: {valuation.fallbackReason}</p>
+              <p className="text-xs text-gold/90">Status IA: {valuation.fallbackReason}</p>
             )}
           </div>
 
@@ -95,10 +96,14 @@ export function AiValuationPanel({
           </div>
           <div className="rounded-lg border border-border/70 bg-background/60 p-3">
             <p className="font-mono text-[10px] uppercase text-muted-foreground">
-              Prêmio de Controle
+              Eventos do Mundo
             </p>
-            <p className="mt-1 font-mono text-lg font-bold text-emerald tabular-nums">
-              +{formatUsdCompact(valuation.controlPremiumUsd)}
+            <p
+              className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                valuation.eventImpactPercent >= 0 ? "text-emerald" : "text-destructive"
+              }`}
+            >
+              {formatPercent(valuation.eventImpactPercent, true)}
             </p>
           </div>
           <div className="rounded-lg border border-border/70 bg-background/60 p-3">
@@ -131,8 +136,8 @@ export function AiValuationPanel({
           </div>
           {valuation.synergyDrivers.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">
-              Adquira empresas em setores complementares (ex: Semicondutores + IA, Energia +
-              Tecnologia ou Finanças + Varejo) para destravar múltiplos de sinergia.
+              Aguardando leitura ao vivo da IA para mapear sinergias reais entre as empresas do seu
+              portfólio.
             </p>
           ) : (
             <ul className="mt-4 space-y-3">
@@ -142,7 +147,7 @@ export function AiValuationPanel({
                   className="rounded-lg border border-border/70 bg-background/50 p-3.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-medium text-sm text-foreground">{driver.title}</span>
+                    <span className="text-sm font-medium text-foreground">{driver.title}</span>
                     <Badge
                       variant="outline"
                       className="shrink-0 border-emerald/40 bg-emerald/10 font-mono text-[11px] text-emerald"
@@ -173,19 +178,26 @@ export function AiValuationPanel({
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-gold" />
               <h3 className="font-display text-base font-bold text-foreground">
-                Riscos Antitruste & Estruturais
+                Riscos Auditados pela IA
               </h3>
             </div>
             <ul className="mt-3 space-y-2.5">
-              {valuation.riskFactors.map((risk, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"
-                >
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
-                  <span>{risk}</span>
+              {valuation.riskFactors.length === 0 ? (
+                <li className="text-xs text-muted-foreground">
+                  Sem riscos pré-escritos — rode o Valuation IA para a IA auditar seus riscos reais
+                  atuais.
                 </li>
-              ))}
+              ) : (
+                valuation.riskFactors.map((risk, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
+                    <span>{risk}</span>
+                  </li>
+                ))
+              )}
             </ul>
           </div>
 
@@ -193,37 +205,44 @@ export function AiValuationPanel({
             <div className="flex items-center gap-2">
               <Target className="h-4 w-4 text-primary" />
               <h3 className="font-display text-base font-bold text-foreground">
-                Alvos Estratégicos Recomendados pela IA
+                Alvos Estratégicos Sugeridos pela IA
               </h3>
             </div>
             <div className="mt-3 space-y-2.5">
-              {valuation.recommendedTargets.map((target) => (
-                <div
-                  key={target.symbol}
-                  className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-background/50 p-3 sm:flex-row sm:items-center"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-foreground">{target.name}</span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-primary">
-                        {target.symbol}
-                      </span>
-                      <span className="font-mono text-[10px] text-emerald">
-                        {target.expectedSynergy}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{target.rationale}</p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => onPickRecommendedTarget(target.symbol || target.name)}
-                    className="shrink-0 text-xs"
+              {valuation.recommendedTargets.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Sem alvos pré-programados — a IA selecionará alvos reais de M&amp;A sob medida
+                  para o seu momento atual ao rodar o Valuation IA.
+                </p>
+              ) : (
+                valuation.recommendedTargets.map((target) => (
+                  <div
+                    key={target.symbol}
+                    className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-background/50 p-3 sm:flex-row sm:items-center"
                   >
-                    Avaliar & Comprar
-                  </Button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">{target.name}</span>
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                          {target.symbol}
+                        </span>
+                        <span className="font-mono text-[10px] text-emerald">
+                          {target.expectedSynergy}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">{target.rationale}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onPickRecommendedTarget(target.symbol || target.name)}
+                      className="shrink-0 text-xs"
+                    >
+                      Avaliar &amp; Comprar
+                    </Button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

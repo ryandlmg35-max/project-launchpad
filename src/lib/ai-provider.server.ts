@@ -77,6 +77,45 @@ export interface AiCallResult {
   meta: AiExecutionMeta;
 }
 
+function buildAlternatingGeminiContents(
+  conversation: Array<{ role: "user" | "model"; text: string }> | undefined,
+  userPrompt: string,
+): Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> {
+  const raw: Array<{ role: "user" | "model"; text: string }> = [
+    ...(conversation ?? []).filter((m) => m.text.trim().length > 0),
+    { role: "user", text: userPrompt },
+  ];
+
+  // Gemini requires first turn to be 'user' and strictly alternating roles.
+  const merged: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+  for (const item of raw) {
+    if (merged.length === 0 && item.role === "model") {
+      continue;
+    }
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === item.role) {
+      prev.parts[0] = { text: `${prev.parts[0]?.text ?? ""}\n\n${item.text}` };
+    } else {
+      merged.push({ role: item.role, parts: [{ text: item.text }] });
+    }
+  }
+
+  return merged.length > 0 ? merged : [{ role: "user", parts: [{ text: userPrompt }] }];
+}
+
+export function getServerAiAvailability(): {
+  hasServerGeminiKeys: boolean;
+  serverGeminiKeyCount: number;
+  hasLovableGateway: boolean;
+} {
+  const serverPool = collectKeyPool(undefined);
+  return {
+    hasServerGeminiKeys: serverPool.length > 0,
+    serverGeminiKeyCount: serverPool.length,
+    hasLovableGateway: Boolean(process.env["LOVABLE_API_KEY"]),
+  };
+}
+
 export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult | null> {
   const pool = collectKeyPool(options.apiKeys);
   const now = Date.now();
@@ -97,16 +136,7 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
 
     for (const model of GEMINI_MODELS) {
       try {
-        const contents =
-          options.conversation && options.conversation.length > 0
-            ? [
-                ...options.conversation.map((msg) => ({
-                  role: msg.role,
-                  parts: [{ text: msg.text }],
-                })),
-                { role: "user", parts: [{ text: options.userPrompt }] },
-              ]
-            : [{ role: "user", parts: [{ text: options.userPrompt }] }];
+        const contents = buildAlternatingGeminiContents(options.conversation, options.userPrompt);
 
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 22_000);
@@ -133,10 +163,14 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
 
         if (res.ok) {
           const json = (await res.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            candidates?: Array<{
+              content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+            }>;
           };
-          const text = json.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text ?? "")
+          const parts = json.candidates?.[0]?.content?.parts ?? [];
+          const text = parts
+            .filter((p) => !p.thought && typeof p.text === "string")
+            .map((p) => p.text ?? "")
             .join("")
             .trim();
 
