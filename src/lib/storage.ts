@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { AcquiredCompany, EmpireState, SpaceCoreConfig } from "./types";
+import { createInitialPersonalLife } from "./game-actions";
+import type { AcquiredCompany, EmpireState, PersonalLife, SpaceCoreConfig } from "./types";
 
 const STORAGE_KEY = "space-group-empire-state-v6";
 export const INITIAL_TREASURY_CASH_USD = 18_500_000_000;
@@ -258,7 +259,7 @@ export function createInitialEmpireState(): EmpireState {
     initialAcqs.reduce((acc, item) => acc + item.marketCapUsd * (item.ownershipPercent / 100), 0);
 
   return {
-    version: 6,
+    version: 7,
     core: { ...DEFAULT_SPACE_CORE },
     acquisitions: initialAcqs,
     lastValuation: null,
@@ -274,6 +275,8 @@ export function createInitialEmpireState(): EmpireState {
     ledger: [],
     pendingMonthlyClosing: null,
     closedMonths: [],
+    projects: [],
+    personal: createInitialPersonalLife(),
     history: [
       {
         timestamp: now,
@@ -335,7 +338,34 @@ const EmpireStateSchema = z.object({
   ledger: z.array(z.any()).default([]),
   pendingMonthlyClosing: z.any().nullable().default(null),
   closedMonths: z.array(z.any()).default([]),
+  projects: z.array(z.any()).default([]),
+  personal: z.any().nullable().optional(),
 });
+
+function normalizePersonal(value: unknown): PersonalLife {
+  const base = createInitialPersonalLife();
+  if (!value || typeof value !== "object") return base;
+  const v = value as Partial<PersonalLife>;
+  return {
+    cashUsd: typeof v.cashUsd === "number" && Number.isFinite(v.cashUsd) ? v.cashUsd : base.cashUsd,
+    assets: Array.isArray(v.assets) ? v.assets : [],
+    activities: Array.isArray(v.activities) ? v.activities : [],
+    ledger: Array.isArray(v.ledger) ? v.ledger : [],
+    ideas: Array.isArray(v.ideas) ? v.ideas : [],
+  };
+}
+
+function finalizeParsedState(data: z.infer<typeof EmpireStateSchema>): EmpireState {
+  const base = data as unknown as EmpireState;
+  return {
+    ...base,
+    boardMessages: Array.isArray(base.boardMessages) ? base.boardMessages : [],
+    axionMessages: Array.isArray(base.axionMessages) ? base.axionMessages : [],
+    sofiaMessages: Array.isArray(base.sofiaMessages) ? base.sofiaMessages : [],
+    projects: Array.isArray(base.projects) ? base.projects : [],
+    personal: normalizePersonal(data.personal),
+  };
+}
 
 export function loadEmpireState(): EmpireState {
   if (typeof window === "undefined") {
@@ -348,13 +378,7 @@ export function loadEmpireState(): EmpireState {
     if (!parsed.success) {
       return createInitialEmpireState();
     }
-    const data = parsed.data as EmpireState;
-    return {
-      ...data,
-      boardMessages: Array.isArray(data.boardMessages) ? data.boardMessages : [],
-      axionMessages: Array.isArray(data.axionMessages) ? data.axionMessages : [],
-      sofiaMessages: Array.isArray(data.sofiaMessages) ? data.sofiaMessages : [],
-    };
+    return finalizeParsedState(parsed.data);
   } catch {
     return createInitialEmpireState();
   }
@@ -372,13 +396,7 @@ export function saveEmpireState(state: EmpireState): void {
 export function parseEmpireStateObject(value: unknown): EmpireState | null {
   const parsed = EmpireStateSchema.safeParse(value);
   if (!parsed.success) return null;
-  const data = parsed.data as EmpireState;
-  return {
-    ...data,
-    boardMessages: Array.isArray(data.boardMessages) ? data.boardMessages : [],
-    axionMessages: Array.isArray(data.axionMessages) ? data.axionMessages : [],
-    sofiaMessages: Array.isArray(data.sofiaMessages) ? data.sofiaMessages : [],
-  };
+  return finalizeParsedState(parsed.data);
 }
 
 export function parseImportedEmpireJson(rawJson: string): {
@@ -390,7 +408,7 @@ export function parseImportedEmpireJson(rawJson: string): {
     if (!parsed.success) {
       return { state: null, error: "Arquivo JSON inválido para o formato Space Group." };
     }
-    return { state: parsed.data as EmpireState, error: null };
+    return { state: finalizeParsedState(parsed.data), error: null };
   } catch {
     return { state: null, error: "Não foi possível ler o JSON selecionado." };
   }

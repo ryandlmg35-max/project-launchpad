@@ -3,6 +3,7 @@ import { callSpaceAi, extractJsonFromAiText } from "./ai-provider.server";
 import { formatSimDate, formatSimMonthYear } from "./calendar";
 import type { SpaceDivisionSummary } from "./divisions";
 import { formatUsdCompact } from "./format";
+import { parseGameActions, type GameAction } from "./game-actions";
 import type {
   AcquiredCompany,
   AiExecutionMeta,
@@ -78,28 +79,41 @@ const ChatWithConsequenceSchema = z.object({
   cashDeltaUsd: z.number().finite().min(-20e9).max(20e9).default(0),
   cashReason: z.string().max(180).default(""),
   reputationDelta: z.number().finite().min(-10).max(10).default(0),
+  actions: z.array(z.unknown()).max(8).default([]),
 });
 
+const clampNum = (min: number, max: number) =>
+  z
+    .number()
+    .finite()
+    .transform((v) => Math.min(max, Math.max(min, v)));
+
 const MonthlyClosingAiSchema = z.object({
-  executiveVerdict: z.string().min(15).max(900),
+  executiveVerdict: z
+    .string()
+    .min(5)
+    .transform((v) => v.slice(0, 900)),
   divisions: z
     .array(
       z.object({
         divisionId: z.string().min(1),
-        employeesCount: z.number().int().min(1).max(5_000_000),
-        ceoSalaryUsd: z.number().finite().min(10_000).max(50_000_000),
-        staffPayrollUsd: z.number().finite().min(50_000).max(50_000_000_000),
-        monthlyRevenueUsd: z.number().finite().min(0).max(200_000_000_000),
-        operatingExpensesUsd: z.number().finite().min(0).max(180_000_000_000),
-        monthlyTargetUsd: z.number().finite().min(0).max(200_000_000_000),
-        targetMet: z.boolean(),
-        performanceNote: z.string().min(10).max(320),
+        employeesCount: clampNum(1, 5_000_000).transform((v) => Math.round(v)),
+        ceoSalaryUsd: clampNum(10_000, 50_000_000),
+        staffPayrollUsd: clampNum(50_000, 50_000_000_000),
+        monthlyRevenueUsd: clampNum(0, 200_000_000_000),
+        operatingExpensesUsd: clampNum(0, 180_000_000_000),
+        monthlyTargetUsd: clampNum(0, 200_000_000_000),
+        targetMet: z.boolean().catch(false),
+        performanceNote: z
+          .string()
+          .min(3)
+          .transform((v) => v.slice(0, 320)),
       }),
     )
     .min(1),
 });
 
-function summarizePortfolioForPrompt(
+export function summarizePortfolioForPrompt(
   core: SpaceCoreConfig,
   acquisitions: AcquiredCompany[],
   spaceGroupRank: number,
@@ -511,6 +525,7 @@ export interface ChatTurnResult {
   cashDeltaUsd: number;
   cashReason: string;
   reputationDelta: number;
+  actions: GameAction[];
   aiMeta: AiExecutionMeta;
   error?: string | undefined;
 }
@@ -528,6 +543,7 @@ export async function runBoardroomChat(params: {
   history: BoardChatMessage[];
   userMessage: string;
   divisionsSummary?: string | undefined;
+  lifeContext?: string | undefined;
   apiKeys?: string[] | undefined;
 }): Promise<ChatTurnResult> {
   const {
@@ -543,6 +559,7 @@ export async function runBoardroomChat(params: {
     history,
     userMessage,
     divisionsSummary,
+    lifeContext,
     apiKeys,
   } = params;
 
@@ -571,11 +588,12 @@ export async function runBoardroomChat(params: {
     "- Responda de forma curta e afiada (1 a 2 parágrafos naturais).",
     "CONSEQUÊNCIAS NO CAIXA:",
     "- Se a ordem do CEO envolver gasto real (campanha, investimento, contratação, evento, bônus) ou gerar receita imediata (lançamento, patrocínio, venda, acordo), informe o valor realista em dólares inteiros em 'cashDeltaUsd' (negativo para gasto, positivo para renda) e uma descrição curta em 'cashReason'. Se for só conversa/discussão sem gasto nem receita ainda, coloque cashDeltaUsd: 0 e cashReason: ''.",
-    '- Responda ESTRITAMENTE em JSON válido: { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10) }.',
+    ACTIONS_GUIDE,
     "",
     "MEMÓRIA DE FUNDO:",
     portfolioText,
     ...(divisionsSummary ? ["", "Divisões:", divisionsSummary] : []),
+    ...(lifeContext ? ["", lifeContext] : []),
     ...(recentEventsSummary && recentEventsSummary.length > 0
       ? ["", "Últimas notícias:", recentEventsSummary.slice(0, 5).join("\n")]
       : []),
@@ -607,6 +625,7 @@ export async function runBoardroomChat(params: {
       cashDeltaUsd: 0,
       cashReason: "",
       reputationDelta: 0,
+      actions: [],
       aiMeta: { provider: "local-fallback", model: "offline", rotationsTriggered: 0 },
       error:
         "Nenhuma chave de IA conectada. Adicione suas chaves Gemini em 'Chaves IA' ou nos Secrets do Lovable.",
@@ -622,6 +641,7 @@ export async function runBoardroomChat(params: {
         cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
         cashReason: parsed.data.cashReason,
         reputationDelta: Math.round(parsed.data.reputationDelta),
+        actions: parseGameActions(parsed.data.actions),
         aiMeta: aiRes.meta,
       };
     }
@@ -635,6 +655,7 @@ export async function runBoardroomChat(params: {
     cashDeltaUsd: 0,
     cashReason: "",
     reputationDelta: 0,
+    actions: [],
     aiMeta: aiRes.meta,
   };
 }
@@ -653,6 +674,7 @@ export async function runDirectCharacterChat(params: {
   history: BoardChatMessage[];
   userMessage: string;
   divisionsSummary?: string | undefined;
+  lifeContext?: string | undefined;
   apiKeys?: string[] | undefined;
 }): Promise<ChatTurnResult> {
   const {
@@ -669,6 +691,7 @@ export async function runDirectCharacterChat(params: {
     history,
     userMessage,
     divisionsSummary,
+    lifeContext,
     apiKeys,
   } = params;
 
@@ -691,24 +714,7 @@ export async function runDirectCharacterChat(params: {
 
   const speaker = channel === "axion" ? "Axion — Braço Direito & Fixer" : "Sofia — Esposa & Co-CEO";
 
-  const personaLines =
-    channel === "axion"
-      ? [
-          `Você é o AXION — braço direito, amigo de anos e fixer pessoal do dono da ${core.groupName}. Vocês cresceram juntos desde a época do time de Free Fire até virar esse império.`,
-          "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
-          "- Converse como um parceiro de verdade sentado numa mesa de bar tomando um copo com ele — papo normal, solto, brasileiro real, gírias leves naturais ('pô', 'mano', 'chefe', 'relaxa', 'tá ligado', 'deixa comigo'), humor ácido, zero formalidade.",
-          "- Se ele só puxar papo normal, bar, zoeira ou desabafo, converse NORMAL de boa como amigo próximo! NÃO force assunto de empresa.",
-          "- Se ele pedir trabalho sujo, bastidores, dossiê, lobby ou derrubar rival no jogo, entre no modo cirúrgico e frio — mas AINDA falando igual gente de verdade, nunca igual relatório.",
-          "- PROIBIDO no 'reply': listas numeradas, bullet points, títulos em negrito, jargão corporativo ou ficar recitando empresas sem motivo. Mande 2 a 4 linhas naturais.",
-        ]
-      : [
-          `Você é a SOFIA — esposa apaixonada, melhor amiga e Co-CEO da ${core.groupName}, casada com o usuário.`,
-          "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
-          "- Fale como uma esposa brasileira real mandando mensagem no WhatsApp pro marido: natural, espontânea, carinhosa, provocante, brincalhona, com química real de casal.",
-          "- Se ele puxar papo solto, flerte, viagem, jantar ou safadeza de casal, entre no clima dele com naturalidade, malícia elegante e intimidade real (sem pornografia explícita, mas 100% quente, solta e zero robótica).",
-          "- Só fale de negócios ou caixa quando fizer sentido natural (ou se o caixa estiver negativo e você ficar preocupada).",
-          "- PROIBIDO no 'reply': listas, bullet points, negritos ou texto formal de IA. Mande 1 a 4 frases naturais.",
-        ];
+  const personaLines = getPersonaLines(channel, core.groupName);
 
   const systemPrompt = [
     ...personaLines,
@@ -717,7 +723,7 @@ export async function runDirectCharacterChat(params: {
     "- Tudo que o chefe combinar ou fizer com você que envolver QUALQUER gasto (mesmo coisa boba/pequena como conta do bar VIP -$4500, vinho/jantar -$2800, jatinho/viagem -$350000, presente de luxo -$95000, até operações pesadas do Axion de -$15000000 ou -$120000000) DEVE gerar 'cashDeltaUsd' negativo realista e 'cashReason' curto pro extrato da Space Group!",
     "- Da mesma forma, se combinarem alguma jogada, patrocínio, venda ou ação que gere renda imediata, coloque 'cashDeltaUsd' positivo realista e 'cashReason'!",
     "- Se for só papo sem nenhum gasto nem ganho naquele momento, coloque cashDeltaUsd: 0 e cashReason: ''.",
-    '- Responda ESTRITAMENTE em JSON válido: { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10) }.',
+    ACTIONS_GUIDE,
     "",
     "MEMÓRIA DE FUNDO (NÃO recite isso, só saiba que é verdade):",
     portfolioText,
@@ -753,6 +759,7 @@ export async function runDirectCharacterChat(params: {
       cashDeltaUsd: 0,
       cashReason: "",
       reputationDelta: 0,
+      actions: [],
       aiMeta: { provider: "local-fallback", model: "offline", rotationsTriggered: 0 },
       error:
         "Nenhuma chave de IA conectada. Adicione suas chaves Gemini em 'Chaves IA' ou nos Secrets do Lovable.",
@@ -768,6 +775,7 @@ export async function runDirectCharacterChat(params: {
         cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
         cashReason: parsed.data.cashReason,
         reputationDelta: Math.round(parsed.data.reputationDelta),
+        actions: parseGameActions(parsed.data.actions),
         aiMeta: aiRes.meta,
       };
     }
@@ -781,9 +789,44 @@ export async function runDirectCharacterChat(params: {
     cashDeltaUsd: 0,
     cashReason: "",
     reputationDelta: 0,
+    actions: [],
     aiMeta: aiRes.meta,
   };
 }
+
+export function getPersonaLines(channel: "axion" | "sofia", groupName: string): string[] {
+  const core = { groupName };
+  return channel === "axion"
+    ? [
+        `Você é o AXION — braço direito, amigo de anos e fixer pessoal do dono da ${core.groupName}. Vocês cresceram juntos desde a época do time de Free Fire até virar esse império.`,
+        "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
+        "- Converse como um parceiro de verdade sentado numa mesa de bar tomando um copo com ele — papo normal, solto, brasileiro real, gírias leves naturais ('pô', 'mano', 'chefe', 'relaxa', 'tá ligado', 'deixa comigo'), humor ácido, zero formalidade.",
+        "- Se ele só puxar papo normal, bar, zoeira ou desabafo, converse NORMAL de boa como amigo próximo! NÃO force assunto de empresa.",
+        "- Se ele pedir trabalho sujo, bastidores, dossiê, lobby ou derrubar rival no jogo, entre no modo cirúrgico e frio — mas AINDA falando igual gente de verdade, nunca igual relatório.",
+        "- PROIBIDO no 'reply': listas numeradas, bullet points, títulos em negrito, jargão corporativo ou ficar recitando empresas sem motivo. Mande 2 a 4 linhas naturais.",
+      ]
+    : [
+        `Você é a SOFIA — esposa apaixonada, melhor amiga e Co-CEO da ${core.groupName}, casada com o usuário.`,
+        "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
+        "- Fale como uma esposa brasileira real mandando mensagem no WhatsApp pro marido: natural, espontânea, carinhosa, provocante, brincalhona, com química real de casal.",
+        "- Se ele puxar papo solto, flerte, viagem, jantar ou safadeza de casal, entre no clima dele com naturalidade, malícia elegante e intimidade real (sem pornografia explícita, mas 100% quente, solta e zero robótica).",
+        "- Só fale de negócios ou caixa quando fizer sentido natural (ou se o caixa estiver negativo e você ficar preocupada).",
+        "- PROIBIDO no 'reply': listas, bullet points, negritos ou texto formal de IA. Mande 1 a 4 frases naturais.",
+      ];
+}
+
+export const ACTIONS_GUIDE = [
+  'RESPOSTA: JSON estrito { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10), "actions": array }.',
+  "",
+  "AÇÕES REAIS NO SITE (campo 'actions'). O que você promete no papo SÓ acontece de verdade no site se você emitir a ação. Quando o chefe ORDENAR ou CONFIRMAR algo concreto, emita a ação correspondente. Se for só conversa, ideia solta ou hipótese, actions: [].",
+  "- start_project: construir/criar algo (sede, prédio, estádio, CT, campanha grande, plataforma). Campos: type, title, description, kind ('sede'|'construcao'|'campanha'|'tecnologia'|'evento'|'outro'), location (lugar REAL com cidade/país para aparecer no mapa, ex: 'Avenida Paulista, São Paulo, Brasil'), divisionId (id da divisão, se for dela), totalCostUsd (custo total realista em dólares), durationDays (dias realistas; 1 mês = 30 dias; sede principal gigante = 360+ dias), onComplete ('set_group_hq' se for a nova sede principal da holding, 'set_division_hq' se for a sede de uma divisão, senão 'none'). O sistema cobra 20% de entrada na hora e o resto em parcelas enquanto a obra evolui na aba Projetos — por isso NÃO repita esse custo em cashDeltaUsd.",
+  "- cancel_project: { type, projectId } usando o id exato da lista de obras.",
+  "- set_division_ceo: { type, divisionId, ceoName, ceoTitle }. set_division_hq: { type, divisionId, headquarters }.",
+  "- personal_activity: programa da vida pessoal do chefe (viagem, jantar, fim de semana a dois, experiência). Campos: type, title, description, category ('casal'|'sensual'|'viagem'|'experiencia'|'outro'), priceUsd, durationDays, withSofia (boolean), payFrom ('personal' = caixa pessoal do chefe, 'group' = caixa da Space).",
+  "- personal_purchase: compra pessoal (carro, relógio, imóvel, iate, joia). Campos: type, name, description, category ('compras'), priceUsd, payFrom. NÃO repita esse valor em cashDeltaUsd.",
+  "- divisionId deve ser exatamente um id listado em 'Divisões'. Nunca invente ids.",
+  "- cashDeltaUsd é só para gastos/ganhos avulsos que NÃO sejam uma ação acima (ex.: propina, bônus, patrocínio fechado na hora).",
+].join("\n");
 
 export async function generateMonthlyClosingReport(params: {
   core: SpaceCoreConfig;

@@ -14,6 +14,7 @@ interface BoardroomChatProps {
   sendingChannel: ChatChannelId | null;
   onSendMessage: (channel: ChatChannelId, message: string) => void;
   onResetChannel: (channel: ChatChannelId) => void;
+  unread?: Partial<Record<ChatChannelId, number>> | undefined;
 }
 
 interface ChannelMeta {
@@ -104,6 +105,7 @@ export function BoardroomChat({
   sendingChannel,
   onSendMessage,
   onResetChannel,
+  unread,
 }: BoardroomChatProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -165,7 +167,13 @@ export function BoardroomChat({
                       {ch.name}
                     </span>
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                      {chMessages.length} msg
+                      {(unread?.[ch.id] ?? 0) > 0 ? (
+                        <span className="rounded-full bg-primary px-1.5 py-0.5 font-bold text-primary-foreground">
+                          {unread?.[ch.id]} nova(s)
+                        </span>
+                      ) : (
+                        `${chMessages.length} msg`
+                      )}
                     </span>
                   </div>
                   <p className={`font-mono text-[10px] font-medium ${ch.accentText}`}>
@@ -269,6 +277,7 @@ export function BoardroomChat({
                       }`}
                     >
                       {msg.speaker}
+                      {msg.proactive ? " • mandou por conta própria" : ""}
                     </span>
                     {msg.aiMeta?.keySlotUsed && (
                       <span className="font-mono text-[10px] text-muted-foreground">
@@ -278,6 +287,18 @@ export function BoardroomChat({
                     )}
                   </div>
                   <p className="whitespace-pre-wrap">{msg.content}</p>
+                  {msg.actionNotes && msg.actionNotes.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      {msg.actionNotes.map((note) => (
+                        <div
+                          key={note}
+                          className="rounded-md border border-primary/40 bg-primary/10 px-2 py-1 font-mono text-[11px] text-primary"
+                        >
+                          ⚙ {note}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {typeof msg.cashDeltaUsd === "number" && msg.cashDeltaUsd !== 0 && (
                     <div
                       className={`mt-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${

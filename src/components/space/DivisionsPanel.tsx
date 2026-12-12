@@ -43,6 +43,7 @@ interface DivisionsPanelProps {
   onIncreaseStake: (company: GlobalCompany) => void;
   onDivest: (companyId: string) => void;
   onGoToAcquire: () => void;
+  onViewHq: (title: string, address: string) => void;
 }
 
 const DIVISION_ICONS: Record<DivisionId, ComponentType<{ className?: string }>> = {
@@ -65,6 +66,7 @@ export function DivisionsPanel({
   onIncreaseStake,
   onDivest,
   onGoToAcquire,
+  onViewHq,
 }: DivisionsPanelProps) {
   const [selectedId, setSelectedId] = useState<string>("all");
 
@@ -339,7 +341,7 @@ export function DivisionsPanel({
                   {/* Division HQ */}
                   <button
                     type="button"
-                    onClick={() => onEditDivision(div)}
+                    onClick={() => onViewHq(`Sede — ${div.name}`, div.headquarters)}
                     className="rounded-lg border border-border/70 bg-card/80 p-3 text-left transition-colors hover:border-primary/40"
                   >
                     <p className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -350,7 +352,7 @@ export function DivisionsPanel({
                       {div.headquarters}
                     </p>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Clique para alterar sede
+                      Clique para ver no mapa
                     </p>
                   </button>
                 </div>

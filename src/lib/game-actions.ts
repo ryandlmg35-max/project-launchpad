@@ -1,0 +1,658 @@
+import { z } from "zod";
+import { addSimDays, formatSimDate } from "./calendar";
+import { appendCashTransaction, appendPersonalTransaction } from "./economy";
+import { formatUsdCompact } from "./format";
+import type {
+  DivisionOverride,
+  EmpireProject,
+  EmpireState,
+  PersonalActivity,
+  PersonalAsset,
+  PersonalCategory,
+  PersonalIdea,
+  PersonalLife,
+  SimCalendarDate,
+} from "./types";
+
+export const INITIAL_PERSONAL_CASH_USD = 750_000_000;
+export const PROJECT_DOWN_PAYMENT_RATIO = 0.2;
+export const PROJECT_INSTALLMENT_EVERY_DAYS = 5;
+const MAX_ACTIVE_PROJECTS = 12;
+
+export const PERSONAL_CATEGORIES = [
+  "casal",
+  "sensual",
+  "compras",
+  "viagem",
+  "experiencia",
+  "outro",
+] as const;
+
+const shortText = (min: number, max: number) => z.string().trim().min(min).max(max);
+
+const StartProjectSchema = z.object({
+  type: z.literal("start_project"),
+  title: shortText(3, 120),
+  description: shortText(5, 500),
+  kind: z
+    .enum(["sede", "construcao", "campanha", "tecnologia", "evento", "outro"])
+    .default("outro"),
+  location: shortText(2, 200).optional(),
+  divisionId: shortText(2, 40).optional(),
+  totalCostUsd: z.number().finite().min(10_000).max(150e9),
+  durationDays: z.number().finite().min(1).max(1080),
+  onComplete: z.enum(["none", "set_group_hq", "set_division_hq"]).default("none"),
+});
+
+const CancelProjectSchema = z.object({
+  type: z.literal("cancel_project"),
+  projectId: shortText(2, 80),
+});
+
+const SetDivisionCeoSchema = z.object({
+  type: z.literal("set_division_ceo"),
+  divisionId: shortText(2, 40),
+  ceoName: shortText(2, 80),
+  ceoTitle: shortText(2, 80).optional(),
+});
+
+const SetDivisionHqSchema = z.object({
+  type: z.literal("set_division_hq"),
+  divisionId: shortText(2, 40),
+  headquarters: shortText(2, 200),
+});
+
+const PersonalActivitySchema = z.object({
+  type: z.literal("personal_activity"),
+  title: shortText(3, 120),
+  description: shortText(5, 400),
+  category: z.enum(PERSONAL_CATEGORIES).default("outro"),
+  priceUsd: z.number().finite().min(0).max(5e9),
+  durationDays: z.number().finite().min(1).max(120),
+  withSofia: z.boolean().default(true),
+  payFrom: z.enum(["personal", "group"]).default("personal"),
+});
+
+const PersonalPurchaseSchema = z.object({
+  type: z.literal("personal_purchase"),
+  name: shortText(2, 120),
+  description: shortText(3, 400),
+  category: z.enum(PERSONAL_CATEGORIES).default("compras"),
+  priceUsd: z.number().finite().min(1).max(5e9),
+  payFrom: z.enum(["personal", "group"]).default("personal"),
+});
+
+const GameActionSchema = z.discriminatedUnion("type", [
+  StartProjectSchema,
+  CancelProjectSchema,
+  SetDivisionCeoSchema,
+  SetDivisionHqSchema,
+  PersonalActivitySchema,
+  PersonalPurchaseSchema,
+]);
+
+export type GameAction = z.infer<typeof GameActionSchema>;
+
+/** Validates each action independently so one malformed item never drops the valid ones. */
+export function parseGameActions(raw: unknown): GameAction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GameAction[] = [];
+  for (const item of raw.slice(0, 6)) {
+    const parsed = GameActionSchema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+export type DivisionDefaults = Record<
+  string,
+  { name: string; ceoName: string; ceoTitle: string; headquarters: string }
+>;
+
+export interface WorldTrigger {
+  channel: "axion" | "sofia";
+  text: string;
+}
+
+export function createInitialPersonalLife(): PersonalLife {
+  return {
+    cashUsd: INITIAL_PERSONAL_CASH_USD,
+    assets: [],
+    activities: [],
+    ledger: [],
+    ideas: [],
+  };
+}
+
+function uid(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 99999)}`;
+}
+
+function mergeDivisionOverride(
+  prev: EmpireState,
+  divisionId: string,
+  patch: Partial<DivisionOverride>,
+  defaults: DivisionDefaults,
+): EmpireState | null {
+  const base = prev.divisionOverrides[divisionId];
+  const def = defaults[divisionId];
+  if (!base && !def) return null;
+  const next: DivisionOverride = {
+    ceoName: base?.ceoName ?? def?.ceoName ?? "",
+    ceoTitle: base?.ceoTitle ?? def?.ceoTitle ?? "CEO",
+    headquarters: base?.headquarters ?? def?.headquarters ?? "",
+    description: base?.description,
+    ...patch,
+  };
+  return { ...prev, divisionOverrides: { ...prev.divisionOverrides, [divisionId]: next } };
+}
+
+export function startProject(
+  prev: EmpireState,
+  input: {
+    title: string;
+    description: string;
+    kind: EmpireProject["kind"];
+    location?: string | undefined;
+    divisionId?: string | undefined;
+    totalCostUsd: number;
+    durationDays: number;
+    onComplete: EmpireProject["onComplete"];
+    requestedBy: string;
+  },
+): { state: EmpireState; note: string | null; error: string | null } {
+  const active = prev.projects.filter((p) => p.status === "building");
+  if (active.length >= MAX_ACTIVE_PROJECTS) {
+    return { state: prev, note: null, error: "Limite de obras simultâneas atingido." };
+  }
+  const normalized = input.title.trim().toLowerCase();
+  if (active.some((p) => p.title.trim().toLowerCase() === normalized)) {
+    return { state: prev, note: null, error: `A obra "${input.title}" já está em andamento.` };
+  }
+  const durationDays = Math.max(1, Math.round(input.durationDays));
+  const totalCostUsd = Math.round(input.totalCostUsd);
+  const down = Math.round(totalCostUsd * PROJECT_DOWN_PAYMENT_RATIO);
+  const project: EmpireProject = {
+    id: uid("proj"),
+    title: input.title.trim(),
+    description: input.description.trim(),
+    kind: input.kind,
+    location: input.location,
+    divisionId: input.divisionId,
+    totalCostUsd,
+    paidUsd: down,
+    accruedUnpaidUsd: 0,
+    durationDays,
+    progressDays: 0,
+    startedAt: { ...prev.calendar },
+    expectedEnd: addSimDays(prev.calendar, durationDays),
+    status: "building",
+    requestedBy: input.requestedBy,
+    onComplete: input.onComplete,
+    lastMilestone: 0,
+  };
+  const tx = appendCashTransaction(prev, {
+    title: `Entrada da obra: ${project.title}`,
+    category: "Projetos & Obras",
+    source: "project",
+    amountUsd: -down,
+    divisionOrAsset: project.location ?? project.title,
+  });
+  return {
+    state: {
+      ...prev,
+      cashBalanceUsd: tx.cashBalanceUsd,
+      ledger: tx.ledger,
+      projects: [project, ...prev.projects].slice(0, 60),
+    },
+    note: `Obra iniciada: ${project.title} — ${formatUsdCompact(totalCostUsd)} em ${durationDays} dias (entrada de ${formatUsdCompact(down)} paga)`,
+    error: null,
+  };
+}
+
+function spendPersonal(
+  prev: EmpireState,
+  payFrom: "personal" | "group",
+  title: string,
+  priceUsd: number,
+): { state: EmpireState; error: string | null } {
+  const price = Math.round(priceUsd);
+  if (price <= 0) return { state: prev, error: null };
+  if (payFrom === "personal") {
+    if (prev.personal.cashUsd < price) {
+      return {
+        state: prev,
+        error: `Saldo pessoal insuficiente para "${title}" (${formatUsdCompact(price)}).`,
+      };
+    }
+    return {
+      state: {
+        ...prev,
+        personal: appendPersonalTransaction(prev.personal, prev.calendar, title, -price),
+      },
+      error: null,
+    };
+  }
+  const tx = appendCashTransaction(prev, {
+    title,
+    category: "Vida pessoal do fundador",
+    source: "personal",
+    amountUsd: -price,
+  });
+  return { state: { ...prev, cashBalanceUsd: tx.cashBalanceUsd, ledger: tx.ledger }, error: null };
+}
+
+export function startPersonalActivity(
+  prev: EmpireState,
+  input: {
+    title: string;
+    description: string;
+    category: PersonalCategory;
+    priceUsd: number;
+    durationDays: number;
+    withSofia: boolean;
+    payFrom: "personal" | "group";
+  },
+): { state: EmpireState; note: string | null; error: string | null } {
+  const paid = spendPersonal(prev, input.payFrom, input.title, input.priceUsd);
+  if (paid.error) return { state: prev, note: null, error: paid.error };
+  const activity: PersonalActivity = {
+    id: uid("act"),
+    title: input.title.trim(),
+    category: input.category,
+    description: input.description.trim(),
+    priceUsd: Math.round(input.priceUsd),
+    durationDays: Math.max(1, Math.round(input.durationDays)),
+    progressDays: 0,
+    startedAt: { ...prev.calendar },
+    status: "ongoing",
+    payFrom: input.payFrom,
+    withSofia: input.withSofia,
+  };
+  return {
+    state: {
+      ...paid.state,
+      personal: {
+        ...paid.state.personal,
+        activities: [activity, ...paid.state.personal.activities].slice(0, 60),
+      },
+    },
+    note: `Programa marcado: ${activity.title} — ${formatUsdCompact(activity.priceUsd)}, ${activity.durationDays} dia(s)`,
+    error: null,
+  };
+}
+
+export function buyPersonalAsset(
+  prev: EmpireState,
+  input: {
+    name: string;
+    description: string;
+    category: PersonalCategory;
+    priceUsd: number;
+    payFrom: "personal" | "group";
+  },
+): { state: EmpireState; note: string | null; error: string | null } {
+  const paid = spendPersonal(prev, input.payFrom, `Compra: ${input.name}`, input.priceUsd);
+  if (paid.error) return { state: prev, note: null, error: paid.error };
+  const asset: PersonalAsset = {
+    id: uid("asset"),
+    name: input.name.trim(),
+    category: input.category,
+    description: input.description.trim(),
+    priceUsd: Math.round(input.priceUsd),
+    acquiredAt: { ...prev.calendar },
+  };
+  return {
+    state: {
+      ...paid.state,
+      personal: {
+        ...paid.state.personal,
+        assets: [asset, ...paid.state.personal.assets].slice(0, 200),
+      },
+    },
+    note: `Comprado: ${asset.name} — ${formatUsdCompact(asset.priceUsd)}`,
+    error: null,
+  };
+}
+
+export function applyIdeaPurchase(
+  prev: EmpireState,
+  idea: PersonalIdea,
+  payFrom: "personal" | "group",
+): { state: EmpireState; note: string | null; error: string | null } {
+  const isActivity = idea.category !== "compras" || idea.durationDays > 0;
+  const result =
+    idea.category === "compras" && idea.durationDays <= 0
+      ? buyPersonalAsset(prev, {
+          name: idea.title,
+          description: idea.description,
+          category: idea.category,
+          priceUsd: idea.priceUsd,
+          payFrom,
+        })
+      : isActivity
+        ? startPersonalActivity(prev, {
+            title: idea.title,
+            description: idea.description,
+            category: idea.category,
+            priceUsd: idea.priceUsd,
+            durationDays: Math.max(1, idea.durationDays),
+            withSofia: idea.withSofia,
+            payFrom,
+          })
+        : { state: prev, note: null, error: "Ideia inválida." };
+  if (result.error) return result;
+  return {
+    ...result,
+    state: {
+      ...result.state,
+      personal: {
+        ...result.state.personal,
+        ideas: result.state.personal.ideas.filter((i) => i.id !== idea.id),
+      },
+    },
+  };
+}
+
+export function transferGroupToPersonal(
+  prev: EmpireState,
+  amountUsd: number,
+): { state: EmpireState; error: string | null } {
+  const amount = Math.round(amountUsd);
+  if (!Number.isFinite(amount) || amount <= 0) return { state: prev, error: "Valor inválido." };
+  const tx = appendCashTransaction(prev, {
+    title: "Retirada de sócio para o caixa pessoal do fundador",
+    category: "Vida pessoal do fundador",
+    source: "personal",
+    amountUsd: -amount,
+  });
+  return {
+    state: {
+      ...prev,
+      cashBalanceUsd: tx.cashBalanceUsd,
+      ledger: tx.ledger,
+      personal: appendPersonalTransaction(
+        prev.personal,
+        prev.calendar,
+        "Retirada da Space Group",
+        amount,
+      ),
+    },
+    error: null,
+  };
+}
+
+export interface ApplyActionsResult {
+  state: EmpireState;
+  notes: string[];
+  errors: string[];
+}
+
+export function applyGameActions(
+  prev: EmpireState,
+  actions: GameAction[],
+  ctx: { requestedBy: string; divisionDefaults: DivisionDefaults },
+): ApplyActionsResult {
+  let state = prev;
+  const notes: string[] = [];
+  const errors: string[] = [];
+
+  for (const action of actions) {
+    switch (action.type) {
+      case "start_project": {
+        const res = startProject(state, {
+          title: action.title,
+          description: action.description,
+          kind: action.kind,
+          location: action.location,
+          divisionId: action.divisionId,
+          totalCostUsd: action.totalCostUsd,
+          durationDays: action.durationDays,
+          onComplete: action.onComplete,
+          requestedBy: ctx.requestedBy,
+        });
+        state = res.state;
+        if (res.note) notes.push(res.note);
+        if (res.error) errors.push(res.error);
+        break;
+      }
+      case "cancel_project": {
+        const target = state.projects.find(
+          (p) => p.id === action.projectId && p.status === "building",
+        );
+        if (!target) {
+          errors.push("Obra para cancelar não encontrada.");
+          break;
+        }
+        state = {
+          ...state,
+          projects: state.projects.map((p) =>
+            p.id === target.id ? { ...p, status: "cancelled" as const } : p,
+          ),
+        };
+        notes.push(`Obra cancelada: ${target.title}`);
+        break;
+      }
+      case "set_division_ceo": {
+        const merged = mergeDivisionOverride(
+          state,
+          action.divisionId,
+          { ceoName: action.ceoName, ...(action.ceoTitle ? { ceoTitle: action.ceoTitle } : {}) },
+          ctx.divisionDefaults,
+        );
+        if (!merged) {
+          errors.push(`Divisão desconhecida: ${action.divisionId}`);
+          break;
+        }
+        state = merged;
+        notes.push(
+          `Novo CEO em ${ctx.divisionDefaults[action.divisionId]?.name ?? action.divisionId}: ${action.ceoName}`,
+        );
+        break;
+      }
+      case "set_division_hq": {
+        const merged = mergeDivisionOverride(
+          state,
+          action.divisionId,
+          { headquarters: action.headquarters },
+          ctx.divisionDefaults,
+        );
+        if (!merged) {
+          errors.push(`Divisão desconhecida: ${action.divisionId}`);
+          break;
+        }
+        state = merged;
+        notes.push(
+          `Sede de ${ctx.divisionDefaults[action.divisionId]?.name ?? action.divisionId} agora é ${action.headquarters}`,
+        );
+        break;
+      }
+      case "personal_activity": {
+        const res = startPersonalActivity(state, action);
+        state = res.state;
+        if (res.note) notes.push(res.note);
+        if (res.error) errors.push(res.error);
+        break;
+      }
+      case "personal_purchase": {
+        const res = buyPersonalAsset(state, action);
+        state = res.state;
+        if (res.note) notes.push(res.note);
+        if (res.error) errors.push(res.error);
+        break;
+      }
+    }
+  }
+
+  return { state, notes, errors };
+}
+
+function applyProjectCompletion(
+  state: EmpireState,
+  project: EmpireProject,
+  defaults: DivisionDefaults,
+): EmpireState {
+  const place = project.location?.trim() || project.title;
+  if (project.onComplete === "set_group_hq") {
+    return { ...state, core: { ...state.core, headquarters: place } };
+  }
+  if (project.onComplete === "set_division_hq" && project.divisionId) {
+    return (
+      mergeDivisionOverride(state, project.divisionId, { headquarters: place }, defaults) ?? state
+    );
+  }
+  return state;
+}
+
+export interface TickResult {
+  state: EmpireState;
+  triggers: WorldTrigger[];
+}
+
+/** Advances every running project and personal activity by exactly one simulated day. */
+export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): TickResult {
+  let state = prev;
+  const triggers: WorldTrigger[] = [];
+  const cashWasPositive = prev.cashBalanceUsd >= 0;
+
+  const nextProjects: EmpireProject[] = [];
+  for (const project of state.projects) {
+    if (project.status !== "building") {
+      nextProjects.push(project);
+      continue;
+    }
+    const remainingToAccrue = project.totalCostUsd - project.paidUsd - project.accruedUnpaidUsd;
+    const dailyCost = Math.max(
+      0,
+      Math.min(
+        remainingToAccrue,
+        (project.totalCostUsd * (1 - PROJECT_DOWN_PAYMENT_RATIO)) / project.durationDays,
+      ),
+    );
+    const progressDays = project.progressDays + 1;
+    const done = progressDays >= project.durationDays;
+    let accrued = project.accruedUnpaidUsd + dailyCost;
+    let paid = project.paidUsd;
+
+    const flush = done || progressDays % PROJECT_INSTALLMENT_EVERY_DAYS === 0;
+    if (flush) {
+      const due = done
+        ? project.totalCostUsd - paid
+        : Math.min(accrued, project.totalCostUsd - paid);
+      const payment = Math.round(Math.max(0, due));
+      if (payment > 0) {
+        const tx = appendCashTransaction(state, {
+          title: done
+            ? `Obra concluída — parcela final: ${project.title}`
+            : `Parcela da obra: ${project.title}`,
+          category: "Projetos & Obras",
+          source: "project",
+          amountUsd: -payment,
+          divisionOrAsset: project.location ?? project.title,
+        });
+        state = { ...state, cashBalanceUsd: tx.cashBalanceUsd, ledger: tx.ledger };
+        paid += payment;
+      }
+      accrued = 0;
+    }
+
+    const pct = Math.floor((progressDays / project.durationDays) * 100);
+    let lastMilestone = project.lastMilestone;
+    const crossed = [25, 50, 75].find((m) => pct >= m && lastMilestone < m);
+    if (crossed && !done) {
+      lastMilestone = crossed;
+      triggers.push({
+        channel: "axion",
+        text: `A obra "${project.title}" chegou a ${crossed}% (${progressDays}/${project.durationDays} dias, ${formatUsdCompact(paid)} já pagos de ${formatUsdCompact(project.totalCostUsd)}).`,
+      });
+    }
+
+    const updated: EmpireProject = {
+      ...project,
+      progressDays,
+      paidUsd: paid,
+      accruedUnpaidUsd: accrued,
+      lastMilestone: done ? 100 : lastMilestone,
+      status: done ? "done" : "building",
+      completedAt: done ? { ...state.calendar } : undefined,
+    };
+    if (done) {
+      state = applyProjectCompletion(state, updated, defaults);
+      triggers.push({
+        channel: "axion",
+        text: `A obra "${project.title}" ACABOU de ser concluída em ${formatSimDate(state.calendar)}${
+          project.onComplete !== "none"
+            ? ` e a nova sede em ${project.location ?? project.title} já está valendo`
+            : ""
+        }.`,
+      });
+    }
+    nextProjects.push(updated);
+  }
+  state = { ...state, projects: nextProjects };
+
+  const nextActivities: PersonalActivity[] = [];
+  for (const act of state.personal.activities) {
+    if (act.status !== "ongoing") {
+      nextActivities.push(act);
+      continue;
+    }
+    const progressDays = act.progressDays + 1;
+    const done = progressDays >= act.durationDays;
+    if (done) {
+      triggers.push({
+        channel: act.withSofia ? "sofia" : "axion",
+        text: `O programa pessoal "${act.title}" (${act.description}) acabou de terminar${act.withSofia ? ", e você viveu isso junto com o fundador" : ""}.`,
+      });
+    }
+    nextActivities.push({ ...act, progressDays, status: done ? "done" : "ongoing" });
+  }
+  state = { ...state, personal: { ...state.personal, activities: nextActivities } };
+
+  if (cashWasPositive && state.cashBalanceUsd < 0) {
+    triggers.push({
+      channel: "sofia",
+      text: `O caixa da Space Group acabou de ficar NEGATIVO (${formatUsdCompact(state.cashBalanceUsd)}) por causa dos pagamentos das obras.`,
+    });
+  }
+
+  return { state, triggers };
+}
+
+export function buildLifeContext(state: Pick<EmpireState, "projects" | "personal">): string {
+  const building = state.projects.filter((p) => p.status === "building");
+  const doneRecent = state.projects.filter((p) => p.status === "done").slice(0, 4);
+  const lines: string[] = [];
+  lines.push("OBRAS E PROJETOS EM ANDAMENTO (IDs reais para cancelar):");
+  if (building.length === 0) lines.push("- Nenhum.");
+  for (const p of building) {
+    lines.push(
+      `- id=${p.id} | ${p.title} | ${Math.floor((p.progressDays / p.durationDays) * 100)}% (${p.progressDays}/${p.durationDays} dias) | custo ${formatUsdCompact(p.totalCostUsd)} | previsão ${formatSimDate(p.expectedEnd)}${p.location ? ` | local: ${p.location}` : ""}`,
+    );
+  }
+  if (doneRecent.length > 0) {
+    lines.push("Projetos concluídos recentemente:");
+    for (const p of doneRecent) lines.push(`- ${p.title}${p.location ? ` (${p.location})` : ""}`);
+  }
+  const p = state.personal;
+  lines.push("");
+  lines.push(`VIDA PESSOAL DO FUNDADOR — caixa pessoal: ${formatUsdCompact(p.cashUsd)}`);
+  const ongoing = p.activities.filter((a) => a.status === "ongoing");
+  if (ongoing.length > 0) {
+    lines.push("Programas em andamento:");
+    for (const a of ongoing) {
+      lines.push(
+        `- ${a.title} (${a.progressDays}/${a.durationDays} dias${a.withSofia ? ", com a Sofia" : ""})`,
+      );
+    }
+  }
+  if (p.assets.length > 0) {
+    lines.push(
+      `Bens pessoais recentes: ${p.assets
+        .slice(0, 6)
+        .map((a) => a.name)
+        .join(", ")}`,
+    );
+  }
+  return lines.join("\n");
+}

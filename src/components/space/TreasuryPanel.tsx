@@ -52,6 +52,9 @@ const SOURCE_LABELS: Record<TransactionSource, string> = {
   acquisition: "Aquisição M&A",
   divestment: "Venda Ativo",
   "monthly-closing": "Fechamento Mês",
+  project: "Obras & Projetos",
+  personal: "Vida do Ryan",
+  initiative: "Iniciativa IA",
 };
 
 export function TreasuryPanel({

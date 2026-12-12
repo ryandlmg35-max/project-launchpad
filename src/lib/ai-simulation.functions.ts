@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerAiAvailability, probeAiKeyPool } from "./ai-provider.server";
+import { generatePersonalIdeasAi, runCharacterInitiative } from "./ai-life.server";
 import {
   generateMonthlyClosingReport,
   resolveCorporateEvent,
@@ -175,6 +176,7 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
+        lifeContext: z.string().max(4000).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -210,6 +212,7 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
+        lifeContext: z.string().max(4000).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -251,6 +254,8 @@ export const generateMonthlyClosing = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    const first = await generateMonthlyClosingReport(data);
+    if (first.report) return first;
     return generateMonthlyClosingReport(data);
   });
 
@@ -264,4 +269,60 @@ export const testAiKeyPool = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     return probeAiKeyPool(data.apiKeys);
+  });
+
+export const characterInitiative = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        channel: z.enum(["axion", "sofia"]),
+        trigger: z.string().min(3).max(600),
+        isPeriodic: z.boolean(),
+        core: SpaceCoreSchema,
+        acquisitions: z.array(AcquiredCompanySchema).max(200),
+        spaceGroupRank: z.number().int().min(1),
+        spaceGroupMarketCapUsd: z.number().finite().min(0),
+        reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
+        activeEvents: z.array(CorporateEventSchema).max(15),
+        recentEventsSummary: z.array(z.string()).max(15).optional(),
+        history: z
+          .array(
+            z.object({
+              id: z.string(),
+              role: z.enum(["user", "assistant"]),
+              speaker: z.string(),
+              content: z.string(),
+              timestamp: z.string(),
+            }),
+          )
+          .max(30),
+        divisionsSummary: z.string().max(2500).optional(),
+        lifeContext: z.string().max(4000).optional(),
+        secondsSinceUserSpoke: z.number().finite().min(0),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runCharacterInitiative(data);
+  });
+
+export const generatePersonalIdeas = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        core: SpaceCoreSchema,
+        simDate: SimDateSchema,
+        personalCashUsd: z.number().finite(),
+        focus: z.string().max(300),
+        recentLifeSummary: z.string().max(2500),
+        recentChatsSummary: z.string().max(2500),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return generatePersonalIdeasAi(data);
   });

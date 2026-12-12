@@ -65,3 +65,19 @@ export function startNextSimMonth(date: SimCalendarDate): SimCalendarDate {
   }
   return { year: date.year, month: date.month + 1, day: 1 };
 }
+
+export function simDateToOrdinal(date: SimCalendarDate): number {
+  return date.year * 360 + (date.month - 1) * 30 + (date.day - 1);
+}
+
+export function simOrdinalToDate(ordinal: number): SimCalendarDate {
+  const year = Math.floor(ordinal / 360);
+  const rest = ordinal - year * 360;
+  const month = Math.floor(rest / 30) + 1;
+  const day = (rest % 30) + 1;
+  return { year, month, day };
+}
+
+export function addSimDays(date: SimCalendarDate, days: number): SimCalendarDate {
+  return simOrdinalToDate(simDateToOrdinal(date) + Math.max(0, Math.round(days)));
+}

@@ -164,6 +164,8 @@ export interface BoardChatMessage {
   timestamp: string;
   cashDeltaUsd?: number | undefined;
   cashReason?: string | undefined;
+  actionNotes?: string[] | undefined;
+  proactive?: boolean | undefined;
   aiMeta?: AiExecutionMeta | undefined;
 }
 
@@ -209,7 +211,10 @@ export type TransactionSource =
   | "world-event"
   | "acquisition"
   | "divestment"
-  | "monthly-closing";
+  | "monthly-closing"
+  | "project"
+  | "personal"
+  | "initiative";
 
 export interface FinancialTransaction {
   id: string;
@@ -276,6 +281,84 @@ export interface EmpireState {
   ledger: FinancialTransaction[];
   pendingMonthlyClosing: MonthlyClosingReport | null;
   closedMonths: MonthlyClosingReport[];
+  projects: EmpireProject[];
+  personal: PersonalLife;
+}
+
+export type ProjectKind = "sede" | "construcao" | "campanha" | "tecnologia" | "evento" | "outro";
+export type ProjectCompletionEffect = "none" | "set_group_hq" | "set_division_hq";
+
+export interface EmpireProject {
+  id: string;
+  title: string;
+  description: string;
+  kind: ProjectKind;
+  location?: string | undefined;
+  divisionId?: string | undefined;
+  totalCostUsd: number;
+  paidUsd: number;
+  accruedUnpaidUsd: number;
+  durationDays: number;
+  progressDays: number;
+  startedAt: SimCalendarDate;
+  expectedEnd: SimCalendarDate;
+  completedAt?: SimCalendarDate | undefined;
+  status: "building" | "done" | "cancelled";
+  requestedBy: string;
+  onComplete: ProjectCompletionEffect;
+  lastMilestone: number;
+}
+
+export type PersonalCategory = "casal" | "sensual" | "compras" | "viagem" | "experiencia" | "outro";
+
+export interface PersonalIdea {
+  id: string;
+  category: PersonalCategory;
+  title: string;
+  description: string;
+  priceUsd: number;
+  durationDays: number;
+  withSofia: boolean;
+  generatedAt: string;
+}
+
+export interface PersonalAsset {
+  id: string;
+  name: string;
+  category: PersonalCategory;
+  description: string;
+  priceUsd: number;
+  acquiredAt: SimCalendarDate;
+}
+
+export interface PersonalActivity {
+  id: string;
+  title: string;
+  category: PersonalCategory;
+  description: string;
+  priceUsd: number;
+  durationDays: number;
+  progressDays: number;
+  startedAt: SimCalendarDate;
+  status: "ongoing" | "done";
+  payFrom: "personal" | "group";
+  withSofia: boolean;
+}
+
+export interface PersonalTransaction {
+  id: string;
+  simDate: SimCalendarDate;
+  title: string;
+  amountUsd: number;
+  balanceAfterUsd: number;
+}
+
+export interface PersonalLife {
+  cashUsd: number;
+  assets: PersonalAsset[];
+  activities: PersonalActivity[];
+  ledger: PersonalTransaction[];
+  ideas: PersonalIdea[];
 }
 
 export interface RankingEntry {

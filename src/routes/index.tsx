@@ -13,6 +13,8 @@ import {
   Crown,
   Download,
   Flame,
+  Hammer,
+  Heart,
   KeyRound,
   Layers,
   MessageSquare,
@@ -30,6 +32,9 @@ import { CloudAccountModal } from "@/components/space/CloudAccountModal";
 import { useCloudSync } from "@/lib/use-cloud-sync";
 import { AiValuationPanel } from "@/components/space/AiValuationPanel";
 import { BoardroomChat } from "@/components/space/BoardroomChat";
+import { HqMapModal, type HqMapTarget } from "@/components/space/HqMapModal";
+import { PersonalLifePanel } from "@/components/space/PersonalLifePanel";
+import { ProjectsPanel } from "@/components/space/ProjectsPanel";
 import { DivisionsPanel } from "@/components/space/DivisionsPanel";
 import { EditDivisionModal } from "@/components/space/EditDivisionModal";
 import { EditSpaceCoreModal } from "@/components/space/EditSpaceCoreModal";
@@ -46,14 +51,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { loadSavedApiKeys, saveApiKeys } from "@/lib/ai-keys";
 import {
   chatWithBoardroom,
+  characterInitiative,
   chatWithExecutiveContact,
   generateMonthlyClosing,
+  generatePersonalIdeas,
   getAiStatus,
   resolveEventDecision,
   triggerWorldPulse,
 } from "@/lib/ai-simulation.functions";
 import { advanceSimDay, formatSimDate, startNextSimMonth } from "@/lib/calendar";
 import { buildSpaceDivisions, type SpaceDivisionSummary } from "@/lib/divisions";
+import { appendCashTransaction } from "@/lib/economy";
+import {
+  applyGameActions,
+  applyIdeaPurchase,
+  buildLifeContext,
+  tickWorldDay,
+  transferGroupToPersonal,
+  type DivisionDefaults,
+} from "@/lib/game-actions";
 import { formatPercent, formatRank, formatUsdCompact } from "@/lib/format";
 import {
   getGlobalRanking,
@@ -72,11 +88,10 @@ import type {
   CorporateEvent,
   DivisionOverride,
   EmpireState,
-  FinancialTransaction,
   GlobalCompany,
   MonthlyClosingReport,
+  PersonalIdea,
   SpaceCoreConfig,
-  TransactionSource,
 } from "@/lib/types";
 import { evaluateSpaceGroup } from "@/lib/valuation.functions";
 import { buildGlobalRanking, computeQuantitativeValuation } from "@/lib/valuation-math";
@@ -98,38 +113,6 @@ function pickNextIntervalSeconds(speed: WorldClockSpeed): number {
     return 20 + Math.floor(Math.random() * 16);
   }
   return 45 + Math.floor(Math.random() * 31);
-}
-
-function appendCashTransaction(
-  prev: EmpireState,
-  tx: {
-    title: string;
-    category: string;
-    source: TransactionSource;
-    amountUsd: number;
-    divisionOrAsset?: string | undefined;
-  },
-): { cashBalanceUsd: number; ledger: FinancialTransaction[] } {
-  const rounded = Math.round(tx.amountUsd);
-  if (!Number.isFinite(rounded) || rounded === 0) {
-    return { cashBalanceUsd: prev.cashBalanceUsd, ledger: prev.ledger };
-  }
-  const nextBalance = prev.cashBalanceUsd + rounded;
-  const entry: FinancialTransaction = {
-    id: `tx-${Date.now()}-${Math.floor(Math.random() * 99999)}`,
-    simDate: { ...prev.calendar },
-    createdAt: new Date().toISOString(),
-    title: tx.title,
-    category: tx.category,
-    source: tx.source,
-    amountUsd: rounded,
-    balanceAfterUsd: nextBalance,
-    divisionOrAsset: tx.divisionOrAsset,
-  };
-  return {
-    cashBalanceUsd: nextBalance,
-    ledger: [entry, ...prev.ledger].slice(0, 200),
-  };
 }
 
 export const Route = createFileRoute("/")({
@@ -184,6 +167,9 @@ function SpaceGroupTerminal() {
   const [monthlyModalOpen, setMonthlyModalOpen] = useState(false);
   const [keysModalOpen, setKeysModalOpen] = useState(false);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [mapTarget, setMapTarget] = useState<HqMapTarget | null>(null);
+  const [unreadChats, setUnreadChats] = useState<Partial<Record<ChatChannelId, number>>>({});
+  const [generatingIdeas, setGeneratingIdeas] = useState(false);
   const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
   const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
@@ -192,6 +178,17 @@ function SpaceGroupTerminal() {
   const initialBootstrapRanRef = useRef(false);
   const pulseInFlightRef = useRef(false);
   const closingInFlightRef = useRef(false);
+  const initiativeInFlightRef = useRef(false);
+  const initiativeQueueRef = useRef<
+    Array<{ channel: "axion" | "sofia"; trigger: string; isPeriodic: boolean }>
+  >([]);
+  const lastUserSpokeAtRef = useRef(Date.now());
+  const lastAuditAttemptRef = useRef(0);
+  const aiAvailableRef = useRef(false);
+  const uiRef = useRef<{ activeTab: string; activeChatChannel: ChatChannelId }>({
+    activeTab: "divisions",
+    activeChatChannel: "axion",
+  });
 
   const callEvaluateAi = useServerFn(evaluateSpaceGroup);
   const callRefreshRanking = useServerFn(getGlobalRanking);
@@ -202,6 +199,8 @@ function SpaceGroupTerminal() {
   const callBoardChat = useServerFn(chatWithBoardroom);
   const callDirectContactChat = useServerFn(chatWithExecutiveContact);
   const callMonthlyClosing = useServerFn(generateMonthlyClosing);
+  const callInitiative = useServerFn(characterInitiative);
+  const callPersonalIdeas = useServerFn(generatePersonalIdeas);
 
   useEffect(() => {
     const loaded = loadEmpireState();
@@ -310,10 +309,28 @@ function SpaceGroupTerminal() {
       spaceDivisions
         .map(
           (d) =>
-            `- ${d.name} | Market Cap: ${formatUsdCompact(d.totalMarketCapUsd)} | CEO: ${d.ceoName} | Sede: ${d.headquarters} | Empresas: ${d.assets.map((a) => a.name).join(", ")}`,
+            `- id=${d.id} | ${d.name} | Market Cap: ${formatUsdCompact(d.totalMarketCapUsd)} | CEO: ${d.ceoName} | Sede: ${d.headquarters} | Empresas: ${d.assets.map((a) => a.name).join(", ")}`,
         )
         .join("\n"),
     [spaceDivisions],
+  );
+
+  const divisionDefaults = useMemo<DivisionDefaults>(() => {
+    const out: DivisionDefaults = {};
+    for (const d of spaceDivisions) {
+      out[d.id] = {
+        name: d.name,
+        ceoName: d.ceoName,
+        ceoTitle: d.ceoTitle,
+        headquarters: d.headquarters,
+      };
+    }
+    return out;
+  }, [spaceDivisions]);
+
+  const lifeContext = useMemo(
+    () => buildLifeContext({ projects: empire.projects, personal: empire.personal }),
+    [empire.projects, empire.personal],
   );
 
   const recentEventsSummary = useMemo(
@@ -345,6 +362,8 @@ function SpaceGroupTerminal() {
     divisionsPromptSummary,
     recentEventsSummary,
     recentChatsSummary,
+    divisionDefaults,
+    lifeContext,
   });
   liveSnapshotRef.current = {
     empire,
@@ -355,7 +374,20 @@ function SpaceGroupTerminal() {
     divisionsPromptSummary,
     recentEventsSummary,
     recentChatsSummary,
+    divisionDefaults,
+    lifeContext,
   };
+
+  aiAvailableRef.current = aiAvailable;
+  uiRef.current = { activeTab, activeChatChannel };
+
+  useEffect(() => {
+    if (activeTab === "boardroom") {
+      setUnreadChats((prev) =>
+        prev[activeChatChannel] ? { ...prev, [activeChatChannel]: 0 } : prev,
+      );
+    }
+  }, [activeTab, activeChatChannel]);
 
   const sectorsCount = useMemo(() => {
     const s = new Set<string>([empire.core.sector]);
@@ -456,7 +488,9 @@ function SpaceGroupTerminal() {
     },
     onSuccess: ({ report, error }) => {
       if (error || !report) {
-        toast.error(error ?? "Não foi possível auditar o fechamento do mês.");
+        toast.error(error ?? "Não foi possível auditar o fechamento do mês.", {
+          id: "month-audit-error",
+        });
         return;
       }
       setEmpire((prev) => ({
@@ -467,12 +501,16 @@ function SpaceGroupTerminal() {
       toast.warning(`Fechamento de ${report.monthLabel} pronto — revise e libere os salários!`);
     },
     onError: () => {
-      toast.error("Erro ao gerar auditoria mensal pela IA.");
+      toast.error("Erro ao gerar auditoria mensal pela IA. Tentando de novo em instantes.", {
+        id: "month-audit-error",
+      });
     },
   });
 
   const triggerMonthAudit = useCallback(() => {
     if (closingInFlightRef.current || liveSnapshotRef.current.empire.pendingMonthlyClosing) return;
+    if (Date.now() - lastAuditAttemptRef.current < 15_000) return;
+    lastAuditAttemptRef.current = Date.now();
     monthlyClosingMutation.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -622,6 +660,154 @@ function SpaceGroupTerminal() {
     },
   });
 
+  const initiativeMutation = useMutation({
+    mutationFn: async (vars: {
+      channel: "axion" | "sofia";
+      trigger: string;
+      isPeriodic: boolean;
+    }) => {
+      initiativeInFlightRef.current = true;
+      const snap = liveSnapshotRef.current;
+      const thread =
+        vars.channel === "axion" ? snap.empire.axionMessages : snap.empire.sofiaMessages;
+      const res = await callInitiative({
+        data: {
+          channel: vars.channel,
+          trigger: vars.trigger,
+          isPeriodic: vars.isPeriodic,
+          core: snap.empire.core,
+          acquisitions: snap.empire.acquisitions,
+          spaceGroupRank: snap.rankedResult.spaceGroupRank,
+          spaceGroupMarketCapUsd: snap.activeValuation.aiMarketCapUsd,
+          reputationScore: snap.empire.reputationScore,
+          cashBalanceUsd: snap.empire.cashBalanceUsd,
+          simDate: snap.empire.calendar,
+          activeEvents: snap.empire.events.filter((e) => e.status === "active"),
+          recentEventsSummary: snap.recentEventsSummary,
+          history: thread.slice(-14).map((m) => ({
+            id: m.id,
+            role: m.role,
+            speaker: m.speaker,
+            content: m.content,
+            timestamp: m.timestamp,
+          })),
+          divisionsSummary: snap.divisionsPromptSummary,
+          lifeContext: snap.lifeContext,
+          secondsSinceUserSpoke: Math.round((Date.now() - lastUserSpokeAtRef.current) / 1000),
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
+        },
+      });
+      return { vars, res };
+    },
+    onSettled: () => {
+      initiativeInFlightRef.current = false;
+      const next = initiativeQueueRef.current.shift();
+      if (next) setTimeout(() => initiativeMutation.mutate(next), 600);
+    },
+    onSuccess: ({ vars, res }) => {
+      if (!res.speak || !res.reply) return;
+      const snap = liveSnapshotRef.current;
+      const ctx = { requestedBy: res.speaker, divisionDefaults: snap.divisionDefaults };
+      const preview = applyGameActions(snap.empire, res.actions, ctx);
+      const msg = {
+        id: `init-${vars.channel}-${Date.now()}`,
+        role: "assistant" as const,
+        speaker: res.speaker,
+        content: res.reply,
+        timestamp: new Date().toISOString(),
+        proactive: true,
+        cashDeltaUsd: res.cashDeltaUsd !== 0 ? res.cashDeltaUsd : undefined,
+        cashReason: res.cashReason || undefined,
+        actionNotes: preview.notes.length > 0 ? preview.notes : undefined,
+        aiMeta: res.aiMeta,
+      };
+      setEmpire((prevRaw) => {
+        const prev =
+          res.actions.length > 0 ? applyGameActions(prevRaw, res.actions, ctx).state : prevRaw;
+        const txRes =
+          res.cashDeltaUsd !== 0
+            ? appendCashTransaction(prev, {
+                title: res.cashReason || `Movimentação por iniciativa de ${res.speaker}`,
+                category: "Iniciativa dos executivos",
+                source: "initiative",
+                amountUsd: res.cashDeltaUsd,
+              })
+            : { cashBalanceUsd: prev.cashBalanceUsd, ledger: prev.ledger };
+        const nextRep = Math.min(100, Math.max(0, prev.reputationScore + res.reputationDelta));
+        const base = {
+          ...prev,
+          cashBalanceUsd: txRes.cashBalanceUsd,
+          ledger: txRes.ledger,
+          reputationScore: nextRep,
+        };
+        return vars.channel === "axion"
+          ? { ...base, axionMessages: [...prev.axionMessages.slice(-35), msg] }
+          : { ...base, sofiaMessages: [...prev.sofiaMessages.slice(-35), msg] };
+      });
+      for (const err of preview.errors) toast.warning(err);
+      const viewing =
+        uiRef.current.activeTab === "boardroom" && uiRef.current.activeChatChannel === vars.channel;
+      if (!viewing) {
+        setUnreadChats((prev) => ({ ...prev, [vars.channel]: (prev[vars.channel] ?? 0) + 1 }));
+        toast.info(res.speaker, { description: res.reply.slice(0, 140) });
+      }
+    },
+  });
+
+  const fireInitiative = useCallback(
+    (channel: "axion" | "sofia", trigger: string, isPeriodic: boolean) => {
+      if (!aiAvailableRef.current) return;
+      const job = { channel, trigger, isPeriodic };
+      if (initiativeInFlightRef.current) {
+        if (!isPeriodic && initiativeQueueRef.current.length < 4) {
+          initiativeQueueRef.current.push(job);
+        }
+        return;
+      }
+      initiativeMutation.mutate(job);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // Characters decide on their own to text the boss (complain, tease, warn, flirt...)
+  useEffect(() => {
+    if (!hydrated || !aiAvailable) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(
+        () => {
+          const snap = liveSnapshotRef.current;
+          const blocked =
+            (typeof document !== "undefined" && document.hidden) ||
+            initiativeInFlightRef.current ||
+            Boolean(snap.empire.pendingMonthlyClosing);
+          if (!blocked) {
+            const endsWithAssistantPair = (thread: Array<{ role: string }>) =>
+              thread.length >= 2 &&
+              thread[thread.length - 1]?.role === "assistant" &&
+              thread[thread.length - 2]?.role === "assistant";
+            const candidates: Array<"axion" | "sofia"> = [];
+            if (!endsWithAssistantPair(snap.empire.axionMessages)) candidates.push("axion");
+            if (!endsWithAssistantPair(snap.empire.sofiaMessages)) candidates.push("sofia");
+            const pick = candidates[Math.floor(Math.random() * candidates.length)];
+            if (pick) {
+              fireInitiative(
+                pick,
+                "Nenhum evento específico: você sentiu vontade de mandar mensagem agora. Use o que está acontecendo de verdade no contexto.",
+                true,
+              );
+            }
+          }
+          schedule();
+        },
+        60_000 + Math.floor(Math.random() * 90_000),
+      );
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [hydrated, aiAvailable, fireInitiative]);
+
   const fireAutonomousPulse = useCallback(
     (silentOnError = true) => {
       if (pulseInFlightRef.current) return;
@@ -666,10 +852,17 @@ function SpaceGroupTerminal() {
       if (snap.empire.pendingMonthlyClosing || closingInFlightRef.current) return;
 
       const { nextDate, reachedMonthEnd } = advanceSimDay(snap.empire.calendar);
-      setEmpire((prev) => ({
-        ...prev,
-        calendar: nextDate,
-      }));
+      const dayChanged =
+        nextDate.day !== snap.empire.calendar.day ||
+        nextDate.month !== snap.empire.calendar.month ||
+        nextDate.year !== snap.empire.calendar.year;
+      if (dayChanged) {
+        const preview = tickWorldDay({ ...snap.empire, calendar: nextDate }, snap.divisionDefaults);
+        setEmpire(
+          (prev) => tickWorldDay({ ...prev, calendar: nextDate }, snap.divisionDefaults).state,
+        );
+        for (const t of preview.triggers) fireInitiative(t.channel, t.text, false);
+      }
 
       if (reachedMonthEnd && aiAvailable) {
         triggerMonthAudit();
@@ -677,7 +870,7 @@ function SpaceGroupTerminal() {
     }, msPerDay);
 
     return () => clearInterval(id);
-  }, [hydrated, calendarSpeed, aiAvailable, triggerMonthAudit]);
+  }, [hydrated, calendarSpeed, aiAvailable, triggerMonthAudit, fireInitiative]);
 
   // Continuous Autonomous AI World Pulse Clock
   useEffect(() => {
@@ -830,6 +1023,7 @@ function SpaceGroupTerminal() {
             history: vars.historyBeforeTurn,
             userMessage: vars.messageText,
             divisionsSummary: snap.divisionsPromptSummary,
+            lifeContext: snap.lifeContext,
             apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
           },
         });
@@ -851,6 +1045,7 @@ function SpaceGroupTerminal() {
           history: vars.historyBeforeTurn,
           userMessage: vars.messageText,
           divisionsSummary: snap.divisionsPromptSummary,
+          lifeContext: snap.lifeContext,
           apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
       });
@@ -863,8 +1058,19 @@ function SpaceGroupTerminal() {
         return;
       }
 
+      const chatCtx = {
+        requestedBy: res.speaker,
+        divisionDefaults: liveSnapshotRef.current.divisionDefaults,
+      };
+      const applied =
+        res.actions.length > 0
+          ? applyGameActions(liveSnapshotRef.current.empire, res.actions, chatCtx)
+          : null;
+      for (const err of applied?.errors ?? []) toast.warning(err);
+
       const replyMsg = {
         id: `${channel}-${Date.now()}`,
+        actionNotes: applied && applied.notes.length > 0 ? applied.notes : undefined,
         role: "assistant" as const,
         speaker: res.speaker,
         content: res.reply,
@@ -874,7 +1080,9 @@ function SpaceGroupTerminal() {
         aiMeta: res.aiMeta,
       };
 
-      setEmpire((prev) => {
+      setEmpire((prevRaw) => {
+        const prev =
+          res.actions.length > 0 ? applyGameActions(prevRaw, res.actions, chatCtx).state : prevRaw;
         const txRes =
           res.cashDeltaUsd !== 0
             ? appendCashTransaction(prev, {
@@ -918,6 +1126,8 @@ function SpaceGroupTerminal() {
           boardMessages: [...prev.boardMessages.slice(-35), replyMsg],
         };
       });
+
+      for (const note of applied?.notes ?? []) toast.success(note);
 
       if (res.cashDeltaUsd > 0) {
         toast.success(
@@ -990,6 +1200,11 @@ function SpaceGroupTerminal() {
     });
 
     setMonthlyModalOpen(false);
+    fireInitiative(
+      report.netResultUsd >= 0 ? "sofia" : "axion",
+      `O chefe acabou de liberar a folha de ${report.monthLabel}: resultado líquido do mês ${formatUsdCompact(report.netResultUsd)} (receita ${formatUsdCompact(report.totalRevenueUsd)}, folha ${formatUsdCompact(report.totalPayrollUsd)}). Parecer do auditor: ${report.executiveVerdict}`,
+      false,
+    );
     toast.success(
       `Folha de ${report.monthLabel} paga (${report.netResultUsd >= 0 ? "+" : ""}${formatUsdCompact(report.netResultUsd)} líquido)! Avançando para ${formatSimDate(nextMonthDate)}.`,
     );
@@ -1256,7 +1471,89 @@ function SpaceGroupTerminal() {
       return { ...prev, boardMessages: [...prev.boardMessages.slice(-35), userMsg] };
     });
 
+    lastUserSpokeAtRef.current = Date.now();
+    setUnreadChats((prev) => (prev[channel] ? { ...prev, [channel]: 0 } : prev));
     chatMutation.mutate({ channel, messageText, historyBeforeTurn });
+  };
+
+  const handleGenerateIdeas = async (focus: string) => {
+    const snap = liveSnapshotRef.current;
+    setGeneratingIdeas(true);
+    try {
+      const recentLife = [
+        ...snap.empire.personal.assets.slice(0, 6).map((a) => `Comprou: ${a.name}`),
+        ...snap.empire.personal.activities.slice(0, 6).map((a) => `Fez/está fazendo: ${a.title}`),
+      ].join("\n");
+      const res = await callPersonalIdeas({
+        data: {
+          core: snap.empire.core,
+          simDate: snap.empire.calendar,
+          personalCashUsd: snap.empire.personal.cashUsd,
+          focus,
+          recentLifeSummary: recentLife,
+          recentChatsSummary: snap.recentChatsSummary,
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
+        },
+      });
+      if (res.error || res.ideas.length === 0) {
+        toast.error(res.error ?? "A IA não trouxe ideias agora.");
+        return;
+      }
+      setEmpire((prev) => ({
+        ...prev,
+        personal: {
+          ...prev.personal,
+          ideas: [...res.ideas, ...prev.personal.ideas].slice(0, 18),
+        },
+      }));
+    } catch {
+      toast.error("Falha de rede ao gerar ideias.");
+    } finally {
+      setGeneratingIdeas(false);
+    }
+  };
+
+  const handleBuyIdea = (idea: PersonalIdea, payFrom: "personal" | "group") => {
+    const res = applyIdeaPurchase(liveSnapshotRef.current.empire, idea, payFrom);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setEmpire((prev) => applyIdeaPurchase(prev, idea, payFrom).state);
+    toast.success(res.note ?? "Feito!");
+    fireInitiative(
+      idea.withSofia ? "sofia" : "axion",
+      `O chefe acabou de decidir/pagar: "${idea.title}" (${idea.description}) por ${formatUsdCompact(idea.priceUsd)}, pago pelo caixa ${payFrom === "group" ? "da Space Group" : "pessoal dele"}.`,
+      false,
+    );
+  };
+
+  const handleTransferToPersonal = (amountUsd: number) => {
+    const res = transferGroupToPersonal(liveSnapshotRef.current.empire, amountUsd);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setEmpire((prev) => transferGroupToPersonal(prev, amountUsd).state);
+    toast.success(
+      `${formatUsdCompact(amountUsd)} transferidos da Space Group para o caixa pessoal.`,
+    );
+  };
+
+  const handleCancelProject = (projectId: string) => {
+    const snap = liveSnapshotRef.current;
+    const res = applyGameActions(snap.empire, [{ type: "cancel_project", projectId }], {
+      requestedBy: "Você",
+      divisionDefaults: snap.divisionDefaults,
+    });
+    setEmpire(
+      (prev) =>
+        applyGameActions(prev, [{ type: "cancel_project", projectId }], {
+          requestedBy: "Você",
+          divisionDefaults: snap.divisionDefaults,
+        }).state,
+    );
+    for (const n of res.notes) toast.info(n);
   };
 
   const handleResetChatChannel = (channel: ChatChannelId) => {
@@ -1502,9 +1799,16 @@ function SpaceGroupTerminal() {
           onJumpToRanking={() => setActiveTab("ranking")}
         />
 
+        {monthlyClosingMutation.isPending && (
+          <div className="rounded-lg border border-gold/40 bg-gold/10 px-4 py-2.5 text-sm text-gold">
+            Fechando o mês: a IA está auditando todas as divisões (lucro, metas, funcionários e
+            salários)...
+          </div>
+        )}
+
         {/* Workspace Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1.5 sm:grid-cols-4 lg:grid-cols-8">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1.5 sm:grid-cols-4 lg:grid-cols-10">
             <TabsTrigger value="divisions" className="gap-1.5 py-2.5 text-xs">
               <Layers className="h-4 w-4 text-primary" />
               Divisões ({spaceDivisions.length})
@@ -1535,9 +1839,30 @@ function SpaceGroupTerminal() {
                 </span>
               )}
             </TabsTrigger>
+            <TabsTrigger value="projects" className="gap-1.5 py-2.5 text-xs">
+              <Hammer className="h-4 w-4 text-gold" />
+              Projetos
+              {empire.projects.some((p) => p.status === "building") && (
+                <span className="ml-0.5 rounded-full bg-gold px-1.5 font-mono text-[10px] font-bold text-background">
+                  {empire.projects.filter((p) => p.status === "building").length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="life" className="gap-1.5 py-2.5 text-xs">
+              <Heart className="h-4 w-4 text-rose-300" />
+              Vida do Ryan
+            </TabsTrigger>
             <TabsTrigger value="boardroom" className="gap-1.5 py-2.5 text-xs">
               <MessageSquare className="h-4 w-4 text-primary" />
               Chats IA
+              {(unreadChats.axion ?? 0) + (unreadChats.sofia ?? 0) + (unreadChats.boardroom ?? 0) >
+                0 && (
+                <span className="ml-0.5 rounded-full bg-primary px-1.5 font-mono text-[10px] font-bold text-primary-foreground">
+                  {(unreadChats.axion ?? 0) +
+                    (unreadChats.sofia ?? 0) +
+                    (unreadChats.boardroom ?? 0)}
+                </span>
+              )}
             </TabsTrigger>
             <TabsTrigger value="portfolio" className="gap-1.5 py-2.5 text-xs">
               <Building2 className="h-4 w-4 text-emerald" />
@@ -1560,6 +1885,27 @@ function SpaceGroupTerminal() {
               onIncreaseStake={handleOpenAcquire}
               onDivest={handleDivest}
               onGoToAcquire={() => setActiveTab("acquire")}
+              onViewHq={(title, address) => setMapTarget({ title, address })}
+            />
+          </TabsContent>
+
+          <TabsContent value="projects" className="mt-0">
+            <ProjectsPanel
+              projects={empire.projects}
+              onOpenMap={(title, address) => setMapTarget({ title, address })}
+              onCancel={handleCancelProject}
+            />
+          </TabsContent>
+
+          <TabsContent value="life" className="mt-0">
+            <PersonalLifePanel
+              personal={empire.personal}
+              groupCashUsd={empire.cashBalanceUsd}
+              generating={generatingIdeas}
+              aiAvailable={aiAvailable}
+              onGenerateIdeas={(focus) => void handleGenerateIdeas(focus)}
+              onBuyIdea={handleBuyIdea}
+              onTransfer={handleTransferToPersonal}
             />
           </TabsContent>
 
@@ -1635,6 +1981,7 @@ function SpaceGroupTerminal() {
               sendingChannel={sendingChatChannel}
               onSendMessage={handleSendChatMessage}
               onResetChannel={handleResetChatChannel}
+              unread={unreadChats}
             />
           </TabsContent>
 
@@ -1723,6 +2070,8 @@ function SpaceGroupTerminal() {
         onOpenChange={setEditDivisionOpen}
         onSave={handleSaveDivision}
       />
+
+      <HqMapModal target={mapTarget} onOpenChange={(open) => !open && setMapTarget(null)} />
 
       <CloudAccountModal
         open={cloudModalOpen}
