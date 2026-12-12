@@ -170,7 +170,7 @@ export function AiKeysModal({ open, onOpenChange, apiKeys, onSaveKeys }: AiKeysM
           {probeMutation.data && (
             <div className="space-y-2 rounded-lg border border-border bg-background/70 p-3">
               <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                Resultado do Teste ao Vivo (gemini-3.5-flash-lite)
+                Resultado do Teste ao Vivo (gemini-3-flash-preview • baixa latência)
               </p>
               {probeMutation.data.keys.length === 0 ? (
                 <p className="text-xs text-muted-foreground">

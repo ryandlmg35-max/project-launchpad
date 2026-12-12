@@ -3,7 +3,10 @@ import type { AiExecutionMeta } from "./types";
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const LOVABLE_AI_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview"] as const;
+// Primary: gemini-3-flash-preview (high intelligence + ~1.4s with minimal thinking).
+// Secondary: gemini-3.5-flash-lite (~1.1s ultra-fast fallback).
+const GEMINI_MODELS = ["gemini-3-flash-preview", "gemini-3.5-flash-lite"] as const;
+const LOVABLE_AI_MODEL = "google/gemini-3-flash-preview";
 const QUOTA_COOLDOWN_MS = 65_000;
 
 interface KeyEntry {
@@ -69,6 +72,8 @@ export interface AiCallOptions {
   conversation?: Array<{ role: "user" | "model"; text: string }> | undefined;
   expectJson?: boolean | undefined;
   temperature?: number | undefined;
+  thinkingLevel?: "minimal" | "low" | undefined;
+  maxOutputTokens?: number | undefined;
   apiKeys?: string[] | undefined;
 }
 
@@ -152,7 +157,11 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
               },
               contents,
               generationConfig: {
-                temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.7),
+                temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.75),
+                maxOutputTokens: options.maxOutputTokens ?? (options.expectJson ? 1600 : 900),
+                thinkingConfig: {
+                  thinkingLevel: options.thinkingLevel ?? "minimal",
+                },
                 ...(options.expectJson ? { responseMimeType: "application/json" } : {}),
               },
             }),
@@ -242,8 +251,9 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
           Authorization: `Bearer ${lovableKey}`,
         },
         body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.7),
+          model: LOVABLE_AI_MODEL,
+          temperature: options.temperature ?? (options.expectJson ? 0.35 : 0.75),
+          max_tokens: options.maxOutputTokens ?? (options.expectJson ? 1600 : 900),
           ...(options.expectJson ? { response_format: { type: "json_object" } } : {}),
           messages,
         }),
@@ -261,7 +271,7 @@ export async function callSpaceAi(options: AiCallOptions): Promise<AiCallResult 
             text,
             meta: {
               provider: "lovable-ai",
-              model: "google/gemini-2.5-flash",
+              model: LOVABLE_AI_MODEL,
               keySlotUsed: "Lovable AI Gateway",
               rotationsTriggered,
               ...(pool.length > 0 ? { note: `Fallback Lovable AI (${lastErrorNote})` } : {}),
@@ -324,6 +334,10 @@ export async function probeAiKeyPool(clientKeys?: string[]): Promise<{
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: "Responda apenas OK" }] }],
+            generationConfig: {
+              maxOutputTokens: 16,
+              thinkingConfig: { thinkingLevel: "minimal" },
+            },
           }),
           signal: controller.signal,
         },
