@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable/index";
 import { loadCloudEmpire, saveCloudEmpire } from "./cloud-save.functions";
 import type { EmpireState } from "./types";
 
@@ -141,11 +142,11 @@ export function useCloudSync({ empire, hydrated, onRestore }: Options) {
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: window.location.origin },
+    const result = await lovable.auth.signInWithOAuth("google", {
+      redirect_uri: window.location.origin,
     });
-    return error?.message ?? null;
+    if (result.error) return result.error.message ?? "Falha ao entrar com Google.";
+    return null;
   }, []);
 
   const signOut = useCallback(async () => {
