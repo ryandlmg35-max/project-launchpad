@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { maskApiKey, parseApiKeysInput } from "@/lib/ai-keys";
 import { parseCompaniesMarketCapCsv, parseCsvRow } from "@/lib/csv";
+import { buildSpaceDivisions, classifyCompanyDivision } from "@/lib/divisions";
 import { formatRank, formatUsdCompact } from "@/lib/format";
 import { createInitialEmpireState, DEFAULT_SPACE_CORE } from "@/lib/storage";
 import type { AcquiredCompany, GlobalCompany } from "@/lib/types";
@@ -189,5 +190,56 @@ describe("Space Group initial empire and valuation engine", () => {
     expect(formatUsdCompact(4_921_323_159_552)).toBe("$4.92 T");
     expect(formatUsdCompact(25_000_000_000)).toBe("$25.00 B");
     expect(formatRank(1)).toBe("#1");
+  });
+
+  it("organizes Space Group into separated divisions with CEOs, HQs, and accurate market caps", () => {
+    const empire = createInitialEmpireState();
+    const divs = buildSpaceDivisions({
+      core: empire.core,
+      acquisitions: empire.acquisitions,
+      divisionOverrides: {
+        esports: {
+          ceoName: "Ryan",
+          ceoTitle: "CEO — Space Esports",
+          headquarters: "São Paulo, Brasil",
+        },
+      },
+      synergyMultiplierRatio: 1.2,
+    });
+
+    expect(divs.length).toBe(6);
+    const byId = new Map(divs.map((d) => [d.id, d]));
+
+    const esports = byId.get("esports");
+    expect(esports?.ceoName).toBe("Ryan");
+    expect(esports?.assets.some((a) => a.symbol === "SPACE")).toBe(true);
+    expect(esports?.assets.some((a) => a.name === "SBT Games")).toBe(true);
+
+    const sports = byId.get("sports");
+    expect(sports?.assets).toHaveLength(3);
+    expect(sports?.totalMarketCapUsd).toBe(35_900_000_000);
+
+    const fashion = byId.get("fashion");
+    expect(fashion?.assets.some((a) => a.name.includes("Space Wear"))).toBe(true);
+
+    const food = byId.get("food-beverage");
+    expect(food?.assets).toHaveLength(2);
+
+    expect(
+      classifyCompanyDivision({
+        id: "nke",
+        name: "Nike",
+        symbol: "NKE",
+        sector: "Consumo, Luxo & Mídia",
+      }),
+    ).toBe("fashion");
+    expect(
+      classifyCompanyDivision({
+        id: "nvda",
+        name: "NVIDIA",
+        symbol: "NVDA",
+        sector: "Semicondutores & Hardware",
+      }),
+    ).toBe("tech-ai");
   });
 });

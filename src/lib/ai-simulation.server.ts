@@ -475,6 +475,7 @@ export async function runBoardroomChat(params: {
   activeEvents: CorporateEvent[];
   history: BoardChatMessage[];
   userMessage: string;
+  divisionsSummary?: string | undefined;
   apiKeys?: string[] | undefined;
 }): Promise<{ reply: string; speaker: string; aiMeta: AiExecutionMeta }> {
   const {
@@ -486,6 +487,7 @@ export async function runBoardroomChat(params: {
     activeEvents,
     history,
     userMessage,
+    divisionsSummary,
     apiKeys,
   } = params;
 
@@ -505,11 +507,14 @@ export async function runBoardroomChat(params: {
       : "- Nenhuma crise aberta no momento.";
 
   const systemPrompt = [
-    `Você é o Conselho Executivo da ${core.groupName} (CFO, VP de M&A, Diretora de Marcas Próprias e VP de Esportes & Mídia) conversando diretamente com o CEO fundador.`,
+    `Você é o Conselho Executivo da ${core.groupName} (CFO, VP de M&A, CEOs das divisões de Esports, Sports, Mídia, Social, Moda e Alimentos & Bebidas) conversando diretamente com o CEO fundador.`,
     "Fale sempre em português do Brasil, de forma afiada, estratégica, direta e imersiva — como uma sala de guerra bilionária.",
-    "Use os dados REAIS do império abaixo (nunca invente que o usuário não tem empresas que estão na lista!). Lembre sempre das raízes da Space como organização de Esports (Free Fire, LoL, CS, Dota 2 e R6) que virou holding global. Proponha jogadas concretas de M&A, lançamentos cruzando a Space Esports com Netflix, Marvel, Blumhouse, Instagram, WhatsApp, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates.",
+    "Use os dados REAIS do império abaixo (nunca invente que o usuário não tem empresas que estão na lista!). Lembre sempre das raízes da Space como organização de Esports (Free Fire, LoL, CS, Dota 2 e R6) que virou holding global. Cite os CEOs e sedes das divisões quando relevante.",
     "",
     portfolioText,
+    ...(divisionsSummary
+      ? ["", "Divisões da Space Group (Market Cap, CEO e Sede):", divisionsSummary]
+      : []),
     "",
     "Crises / eventos ativos:",
     crisesText,

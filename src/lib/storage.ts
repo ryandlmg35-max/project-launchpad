@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AcquiredCompany, CorporateEvent, EmpireState, SpaceCoreConfig } from "./types";
 
-const STORAGE_KEY = "space-group-empire-state-v3";
+const STORAGE_KEY = "space-group-empire-state-v4";
 
 export const DEFAULT_SPACE_CORE: SpaceCoreConfig = {
   name: "Space",
@@ -146,7 +146,7 @@ export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
       name: "Space Drinks (Bebidas Próprias)",
       symbol: "SPDRK",
       country: "Brazil",
-      sector: "Consumo, Luxo & Mídia",
+      sector: "Alimentos & Bebidas",
       marketCapUsd: 1_200_000_000,
       priceUsd: null,
       ownershipPercent: 100,
@@ -164,7 +164,7 @@ export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
       name: "Space Wear (Marca de Roupas)",
       symbol: "SPWEAR",
       country: "Brazil",
-      sector: "Consumo, Luxo & Mídia",
+      sector: "Moda & Vestuário",
       marketCapUsd: 850_000_000,
       priceUsd: null,
       ownershipPercent: 100,
@@ -182,7 +182,7 @@ export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
       name: "Space Chocolates (Marca Própria)",
       symbol: "SPCHOC",
       country: "Brazil",
-      sector: "Consumo, Luxo & Mídia",
+      sector: "Alimentos & Bebidas",
       marketCapUsd: 650_000_000,
       priceUsd: null,
       ownershipPercent: 100,
@@ -234,7 +234,7 @@ export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
       name: "SBT Games",
       symbol: "SBTG",
       country: "Brazil",
-      sector: "Entretenimento & Cinema",
+      sector: "Esports & Gaming",
       marketCapUsd: 120_000_000,
       priceUsd: null,
       ownershipPercent: 100,
@@ -299,6 +299,7 @@ export function createInitialEmpireState(): EmpireState {
     reputationScore: 84,
     eventImpactPercent: 0,
     events: [createInitialEvent(now)],
+    divisionOverrides: {},
     boardMessages: [
       {
         id: "msg-welcome",
@@ -346,6 +347,17 @@ const EmpireStateSchema = z.object({
   eventImpactPercent: z.number().finite().min(-35).max(35).default(0),
   events: z.array(z.any()).default([]),
   boardMessages: z.array(z.any()).default([]),
+  divisionOverrides: z
+    .record(
+      z.string(),
+      z.object({
+        ceoName: z.string(),
+        ceoTitle: z.string(),
+        headquarters: z.string(),
+        description: z.string().optional(),
+      }),
+    )
+    .default({}),
 });
 
 export function loadEmpireState(): EmpireState {

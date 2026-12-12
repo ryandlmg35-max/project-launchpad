@@ -169,6 +169,13 @@ export interface NegotiationTurnResult {
   aiMeta: AiExecutionMeta;
 }
 
+export interface DivisionOverride {
+  ceoName: string;
+  ceoTitle: string;
+  headquarters: string;
+  description?: string | undefined;
+}
+
 export interface EmpireState {
   version: number;
   core: SpaceCoreConfig;
@@ -179,6 +186,7 @@ export interface EmpireState {
   eventImpactPercent: number;
   events: CorporateEvent[];
   boardMessages: BoardChatMessage[];
+  divisionOverrides: Record<string, DivisionOverride>;
 }
 
 export interface RankingEntry {

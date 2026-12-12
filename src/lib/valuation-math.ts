@@ -29,11 +29,32 @@ const SYNERGY_COMBOS: Array<{
       "Torneios e séries da Space Esports (FF, LoL, CS, Dota, R6) distribuídos em exclusividade na Netflix, Canal Space e SBT Games multiplicam audiência jovem.",
   },
   {
-    sectors: ["Esports & Gaming", "Consumo, Luxo & Mídia"],
-    title: "Jerseys, Energéticos & Merch da Torcida Space",
+    sectors: ["Esports & Gaming", "Moda & Vestuário"],
+    title: "Jerseys & Streetwear Oficial Space Wear",
+    bonusPercent: 6.4,
+    explanation:
+      "A torcida global de Free Fire, LoL, CS, Dota 2 e R6 impulsiona coleções próprias e jerseys oficiais da Space Wear.",
+  },
+  {
+    sectors: ["Esports & Gaming", "Alimentos & Bebidas"],
+    title: "Energéticos Space Drinks & Chocolates nos Torneios",
     bonusPercent: 6.8,
     explanation:
-      "A base massiva de fãs de Free Fire, LoL, CS, Dota e R6 impulsiona vendas diretas da Space Wear, Space Drinks e Space Chocolates.",
+      "Patrocínio nativo de Space Drinks e Space Chocolates nos torneios de Esports e arenas cria recorrência massiva no público jovem.",
+  },
+  {
+    sectors: ["Esportes & Entretenimento", "Moda & Vestuário"],
+    title: "Moda Esportiva Global (Warriors, Cowboys, Arsenal + Space Wear)",
+    bonusPercent: 6.5,
+    explanation:
+      "Uniformes lifestyle e linhas exclusivas da Space Wear distribuídas nas lojas oficiais das franquias de NBA, NFL e Premier League.",
+  },
+  {
+    sectors: ["Redes Sociais & Tecnologia", "Alimentos & Bebidas"],
+    title: "Distribuição Viral Direta (Instagram + WhatsApp → Bebidas & Chocolates)",
+    bonusPercent: 7.4,
+    explanation:
+      "Instagram e WhatsApp convertem bilhões de usuários diretamente para Space Drinks e Space Chocolates com CAC mínimo.",
   },
   {
     sectors: ["Tecnologia & IA", "Semicondutores & Hardware"],

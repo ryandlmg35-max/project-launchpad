@@ -147,6 +147,7 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
           )
           .max(30),
         userMessage: z.string().trim().min(1).max(1200),
+        divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),

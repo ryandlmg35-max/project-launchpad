@@ -10,6 +10,7 @@ import {
   Download,
   Flame,
   KeyRound,
+  Layers,
   MessageSquare,
   RotateCcw,
   ShoppingBag,
@@ -22,6 +23,8 @@ import { AcquisitionTerminal } from "@/components/space/AcquisitionTerminal";
 import { AiKeysModal } from "@/components/space/AiKeysModal";
 import { AiValuationPanel } from "@/components/space/AiValuationPanel";
 import { BoardroomChat } from "@/components/space/BoardroomChat";
+import { DivisionsPanel } from "@/components/space/DivisionsPanel";
+import { EditDivisionModal } from "@/components/space/EditDivisionModal";
 import { EditSpaceCoreModal } from "@/components/space/EditSpaceCoreModal";
 import { EmpirePortfolio } from "@/components/space/EmpirePortfolio";
 import { EventsCenter } from "@/components/space/EventsCenter";
@@ -37,6 +40,7 @@ import {
   generateCorporateEvent,
   resolveEventDecision,
 } from "@/lib/ai-simulation.functions";
+import { buildSpaceDivisions, type SpaceDivisionSummary } from "@/lib/divisions";
 import { formatPercent, formatRank, formatUsdCompact } from "@/lib/format";
 import {
   getGlobalRanking,
@@ -52,6 +56,7 @@ import {
 import type {
   AcquiredCompany,
   CorporateEvent,
+  DivisionOverride,
   EmpireState,
   GlobalCompany,
   SpaceCoreConfig,
@@ -95,13 +100,15 @@ function SpaceGroupTerminal() {
   const [empire, setEmpire] = useState<EmpireState>(() => createInitialEmpireState());
   const [apiKeys, setApiKeys] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>("ranking");
+  const [activeTab, setActiveTab] = useState<string>("divisions");
   const [absorbFullAcquisitions, setAbsorbFullAcquisitions] = useState(false);
   const [autoEventsEnabled, setAutoEventsEnabled] = useState(true);
 
   const [selectedTarget, setSelectedTarget] = useState<GlobalCompany | null>(null);
   const [acquireOpen, setAcquireOpen] = useState(false);
   const [editCoreOpen, setEditCoreOpen] = useState(false);
+  const [editingDivision, setEditingDivision] = useState<SpaceDivisionSummary | null>(null);
+  const [editDivisionOpen, setEditDivisionOpen] = useState(false);
   const [keysModalOpen, setKeysModalOpen] = useState(false);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -179,6 +186,36 @@ function SpaceGroupTerminal() {
   const activeEvents = useMemo(
     () => empire.events.filter((e) => e.status === "active"),
     [empire.events],
+  );
+
+  const spaceDivisions = useMemo(() => {
+    const ratio =
+      activeValuation.sumOfPartsUsd > 0
+        ? activeValuation.aiMarketCapUsd / activeValuation.sumOfPartsUsd
+        : 1;
+    return buildSpaceDivisions({
+      core: empire.core,
+      acquisitions: empire.acquisitions,
+      divisionOverrides: empire.divisionOverrides ?? {},
+      synergyMultiplierRatio: ratio,
+    });
+  }, [
+    empire.core,
+    empire.acquisitions,
+    empire.divisionOverrides,
+    activeValuation.aiMarketCapUsd,
+    activeValuation.sumOfPartsUsd,
+  ]);
+
+  const divisionsPromptSummary = useMemo(
+    () =>
+      spaceDivisions
+        .map(
+          (d) =>
+            `- ${d.name} | Market Cap: ${formatUsdCompact(d.totalMarketCapUsd)} | CEO: ${d.ceoName} | Sede: ${d.headquarters} | Empresas: ${d.assets.map((a) => a.name).join(", ")}`,
+        )
+        .join("\n"),
+    [spaceDivisions],
   );
 
   const sectorsCount = useMemo(() => {
@@ -343,6 +380,7 @@ function SpaceGroupTerminal() {
             timestamp: m.timestamp,
           })),
           userMessage: messageText,
+          divisionsSummary: divisionsPromptSummary,
           apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
         },
       }),
@@ -520,6 +558,17 @@ function SpaceGroupTerminal() {
       ],
     }));
     toast.info(`Participação em ${target.name} vendida.`);
+  };
+
+  const handleSaveDivision = (divisionId: string, override: DivisionOverride) => {
+    setEmpire((prev) => ({
+      ...prev,
+      divisionOverrides: {
+        ...(prev.divisionOverrides ?? {}),
+        [divisionId]: override,
+      },
+    }));
+    toast.success(`Divisão atualizada: CEO ${override.ceoName} • Sede ${override.headquarters}`);
   };
 
   const handleSaveCore = (nextCore: SpaceCoreConfig) => {
@@ -733,7 +782,11 @@ function SpaceGroupTerminal() {
 
         {/* Workspace Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1.5 sm:grid-cols-3 lg:grid-cols-6">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1.5 sm:grid-cols-4 lg:grid-cols-7">
+            <TabsTrigger value="divisions" className="gap-1.5 py-2.5 text-xs">
+              <Layers className="h-4 w-4 text-primary" />
+              Divisões ({spaceDivisions.length})
+            </TabsTrigger>
             <TabsTrigger value="ranking" className="gap-1.5 py-2.5 text-xs">
               <Crown className="h-4 w-4 text-gold" />
               Ranking Mundial
@@ -764,6 +817,20 @@ function SpaceGroupTerminal() {
               Valuation IA
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="divisions" className="mt-0">
+            <DivisionsPanel
+              groupName={empire.core.groupName}
+              divisions={spaceDivisions}
+              onEditDivision={(div) => {
+                setEditingDivision(div);
+                setEditDivisionOpen(true);
+              }}
+              onIncreaseStake={handleOpenAcquire}
+              onDivest={handleDivest}
+              onGoToAcquire={() => setActiveTab("acquire")}
+            />
+          </TabsContent>
 
           <TabsContent value="ranking" className="mt-0">
             <GlobalRankingTable
@@ -882,6 +949,13 @@ function SpaceGroupTerminal() {
         open={editCoreOpen}
         onOpenChange={setEditCoreOpen}
         onSave={handleSaveCore}
+      />
+
+      <EditDivisionModal
+        division={editingDivision}
+        open={editDivisionOpen}
+        onOpenChange={setEditDivisionOpen}
+        onSave={handleSaveDivision}
       />
 
       <AiKeysModal
