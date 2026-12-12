@@ -8,6 +8,13 @@
       "when": 1797086192283,
       "tag": "0000_create_searches",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797090147182,
+      "tag": "0001_restrict_searches_read",
+      "breakpoints": true
     }
   ]
 }
