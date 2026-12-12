@@ -630,8 +630,8 @@ function SpaceGroupTerminal() {
                 </Badge>
               </div>
               <p className="font-mono text-[11px] text-muted-foreground">
-                {empire.acquisitions.length} empresas &amp; marcas • Reputação{" "}
-                {empire.reputationScore}/100
+                Space Esports (FF • LoL • CS • Dota • R6) → {empire.acquisitions.length} empresas
+                &amp; marcas • Reputação {empire.reputationScore}/100
               </p>
             </div>
           </div>

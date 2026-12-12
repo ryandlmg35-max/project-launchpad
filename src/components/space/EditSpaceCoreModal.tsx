@@ -28,7 +28,9 @@ interface EditSpaceCoreModalProps {
 }
 
 const CORE_SECTORS = [
-  "Aeroespacial & Defesa",
+  "Esports & Gaming",
+  "Entretenimento & Cinema",
+  "Esportes & Entretenimento",
   "Tecnologia & IA",
   "Semicondutores & Hardware",
   "Finanças & Pagamentos",
@@ -36,6 +38,7 @@ const CORE_SECTORS = [
   "E-Commerce & Varejo",
   "Consumo, Luxo & Mídia",
   "Indústria & Mineração",
+  "Aeroespacial & Defesa",
 ];
 
 export function EditSpaceCoreModal({ core, open, onOpenChange, onSave }: EditSpaceCoreModalProps) {

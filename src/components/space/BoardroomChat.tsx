@@ -13,10 +13,10 @@ interface BoardroomChatProps {
 }
 
 const QUICK_PROMPTS = [
+  "Como dominar os mundiais de Free Fire, LoL, CS, Dota 2 e R6 integrando Netflix, SBT Games, Canal Space e Space Drinks?",
   "Qual é o plano mais rápido para a Space Group passar a Apple e assumir o #1 mundial?",
-  "Crie uma super campanha cruzando Golden State Warriors, Dallas Cowboys, Arsenal e Space Drinks + Space Wear.",
+  "Crie uma super campanha cruzando Space Esports, Golden State Warriors, Dallas Cowboys, Arsenal e Space Wear.",
   "Como blindar WhatsApp, Instagram e Netflix contra processos antitruste?",
-  "Qual empresa global devemos negociar agora para multiplicar nossas sinergias?",
   "Planeje o próximo lançamento de filme crossover Marvel + Blumhouse com estreia na Netflix.",
 ];
 

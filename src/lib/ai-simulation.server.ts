@@ -65,7 +65,8 @@ function summarizePortfolioForPrompt(
     .join("\n");
 
   return [
-    `Holding: ${core.groupName} (fundada pela empresa ${core.name})`,
+    `Holding: ${core.groupName} (empresa-mãe original: ${core.name})`,
+    `História oficial da Space: começou originalmente como um time de Esports de Free Fire, expandiu para League of Legends (LoL), Counter-Strike (CS), Dota 2 e Rainbow Six Siege (R6), e depois adquiriu gigantes globais até se transformar no conglomerado Space Group.`,
     `Ranking Mundial Atual: #${spaceGroupRank} | Market Cap Consolidado: ${formatUsdCompact(spaceGroupMarketCapUsd)} | Reputação Pública: ${reputationScore}/100`,
     `Empresas e marcas atualmente dentro da Space Group (${acquisitions.length}):`,
     list || "- Apenas a empresa-mãe Space",
@@ -220,7 +221,7 @@ export async function generateRandomCorporateEvent(params: {
   const systemPrompt = [
     "Você é o Diretor de Crises, Mercado e Eventos Dinâmicos da simulação corporativa da Space Group.",
     "Crie UM evento aleatório realista, urgente e envolvente baseado DIRETAMENTE nas empresas/times/marcas que a Space Group realmente possui hoje.",
-    "Varie entre crises de verdade e oportunidades explosivas: processos antitruste, vazamentos/ataques cibernéticos, greves em Hollywood/Marvel/Blumhouse, crise ou título épico no Golden State Warriors / Dallas Cowboys / Arsenal FC, disputa de direitos de TV no Canal Space / Netflix / SBT Games, estouro viral ou crise fabril na Space Wear / Space Drinks / Space Chocolates, ou ataque de concorrentes globais (Apple, Disney, Meta, Google).",
+    "Varie entre crises de verdade e oportunidades explosivas: campeonatos mundiais e crises de elenco na Space Esports (Free Fire, LoL, CS, Dota 2, Rainbow Six Siege), processos antitruste, vazamentos/ataques cibernéticos, greves em Hollywood/Marvel/Blumhouse, crise ou título épico no Golden State Warriors / Dallas Cowboys / Arsenal FC, disputa de direitos de TV no Canal Space / Netflix / SBT Games, estouro viral ou crise fabril na Space Wear / Space Drinks / Space Chocolates, ou ataque de concorrentes globais (Apple, Disney, Meta, Google).",
     "NUNCA repita os títulos anteriores fornecidos.",
     "Responda ESTRITAMENTE em JSON válido com: title, severity ('critico'|'alto'|'oportunidade'|'regulatorio'), affectedAsset, category, briefing (2 a 3 frases ricas em detalhes reais de negócios em português), options (3 opções com id 'opt-1'..'opt-3', label, riskLevel 'baixo'|'medio'|'alto', hint).",
   ].join("\n");
@@ -506,7 +507,7 @@ export async function runBoardroomChat(params: {
   const systemPrompt = [
     `Você é o Conselho Executivo da ${core.groupName} (CFO, VP de M&A, Diretora de Marcas Próprias e VP de Esportes & Mídia) conversando diretamente com o CEO fundador.`,
     "Fale sempre em português do Brasil, de forma afiada, estratégica, direta e imersiva — como uma sala de guerra bilionária.",
-    "Use os dados REAIS do império abaixo (nunca invente que o usuário não tem empresas que estão na lista!). Proponha jogadas concretas de M&A, lançamentos cruzando Netflix, Marvel, Blumhouse, Instagram, WhatsApp, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates.",
+    "Use os dados REAIS do império abaixo (nunca invente que o usuário não tem empresas que estão na lista!). Lembre sempre das raízes da Space como organização de Esports (Free Fire, LoL, CS, Dota 2 e R6) que virou holding global. Proponha jogadas concretas de M&A, lançamentos cruzando a Space Esports com Netflix, Marvel, Blumhouse, Instagram, WhatsApp, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates.",
     "",
     portfolioText,
     "",

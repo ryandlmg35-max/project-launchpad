@@ -15,6 +15,27 @@ const SYNERGY_COMBOS: Array<{
   explanation: string;
 }> = [
   {
+    sectors: ["Esports & Gaming", "Esportes & Entretenimento"],
+    title: "Convergência Esports + Esportes Tradicionais",
+    bonusPercent: 8.5,
+    explanation:
+      "A origem competitiva da Space (Free Fire, LoL, CS, Dota 2 e R6) integrada a Warriors, Cowboys e Arsenal forma a maior potência esportiva multigeracional do planeta.",
+  },
+  {
+    sectors: ["Esports & Gaming", "Entretenimento & Cinema"],
+    title: "Ecossistema Gamer + Streaming & TV",
+    bonusPercent: 7.8,
+    explanation:
+      "Torneios e séries da Space Esports (FF, LoL, CS, Dota, R6) distribuídos em exclusividade na Netflix, Canal Space e SBT Games multiplicam audiência jovem.",
+  },
+  {
+    sectors: ["Esports & Gaming", "Consumo, Luxo & Mídia"],
+    title: "Jerseys, Energéticos & Merch da Torcida Space",
+    bonusPercent: 6.8,
+    explanation:
+      "A base massiva de fãs de Free Fire, LoL, CS, Dota e R6 impulsiona vendas diretas da Space Wear, Space Drinks e Space Chocolates.",
+  },
+  {
     sectors: ["Tecnologia & IA", "Semicondutores & Hardware"],
     title: "Integração Vertical Silício + IA",
     bonusPercent: 9.5,
@@ -92,7 +113,7 @@ export function computeQuantitativeValuation(
   const sectorValueMap = new Map<string, { totalUsd: number; companies: string[] }>();
   const countries = new Set<string>();
 
-  const coreSector = core.sector || "Aeroespacial & Defesa";
+  const coreSector = core.sector || "Esports & Gaming";
   sectorValueMap.set(coreSector, { totalUsd: spaceCoreValueUsd, companies: [core.name] });
   if (core.headquarters) countries.add(core.headquarters);
 
@@ -267,7 +288,7 @@ export function computeQuantitativeValuation(
     .filter((t) => !ownedSymbols.has(t.symbol.toUpperCase()))
     .slice(0, 3);
 
-  const executiveSummary = `A ${core.groupName} consolida ${acquisitions.length} empresas e marcas próprias em ${sectorValueMap.size} setores, combinando streaming (Netflix), cinema (Marvel/Blumhouse), redes sociais (Instagram/WhatsApp), esportes de elite (Warriors, Cowboys, Arsenal) e bens de consumo próprios com prêmio de sinergia de +${cappedSynergyPercent.toFixed(1)}%${clampedEventImpact !== 0 ? ` e ajuste de eventos de mercado de ${clampedEventImpact > 0 ? "+" : ""}${clampedEventImpact}%` : ""}.`;
+  const executiveSummary = `Nascida como organização de Esports (${core.name}: Free Fire, LoL, CS, Dota 2 e R6), a ${core.groupName} consolida hoje ${acquisitions.length} empresas e marcas próprias em ${sectorValueMap.size} setores — unindo streaming (Netflix), cinema (Marvel/Blumhouse), redes sociais (Instagram/WhatsApp), esportes de elite (Warriors, Cowboys, Arsenal) e bens de consumo próprios com prêmio de sinergia de +${cappedSynergyPercent.toFixed(1)}%${clampedEventImpact !== 0 ? ` e ajuste de eventos de mercado de ${clampedEventImpact > 0 ? "+" : ""}${clampedEventImpact}%` : ""}.`;
 
   return {
     engine: "quantitative-engine",

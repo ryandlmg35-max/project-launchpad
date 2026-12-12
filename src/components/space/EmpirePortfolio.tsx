@@ -267,12 +267,22 @@ export function EmpirePortfolio({
                   {core.name}
                 </span>
                 <Badge className="border-gold/50 bg-gold/20 font-mono text-[10px] text-gold">
-                  EMPRESA-MÃE • 100%
+                  EMPRESA-MÃE • ESPORTS • 100%
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {core.sector} • Sede: {translateCountry(core.headquarters)}
               </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {["Free Fire", "LoL", "CS", "Dota 2", "Rainbow Six"].map((game) => (
+                  <span
+                    key={game}
+                    className="rounded border border-primary/35 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-medium text-primary"
+                  >
+                    {game}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
           <div className="text-right">

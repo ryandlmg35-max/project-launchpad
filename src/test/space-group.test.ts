@@ -54,8 +54,10 @@ describe("Multi-key AI parser & masking", () => {
 describe("Space Group initial empire and valuation engine", () => {
   const globalList: GlobalCompany[] = parseCompaniesMarketCapCsv(SAMPLE_CSV);
 
-  it("preloads all 13 Space Group subsidiaries and proprietary brands", () => {
+  it("preloads Space Esports origin and all 13 Space Group subsidiaries and proprietary brands", () => {
     const empire = createInitialEmpireState();
+    expect(empire.core.sector).toBe("Esports & Gaming");
+    expect(empire.core.tagline).toContain("Free Fire");
     expect(empire.acquisitions).toHaveLength(13);
     const names = empire.acquisitions.map((a) => a.name);
     expect(names).toContain("Netflix");

@@ -1,17 +1,17 @@
 import { z } from "zod";
 import type { AcquiredCompany, CorporateEvent, EmpireState, SpaceCoreConfig } from "./types";
 
-const STORAGE_KEY = "space-group-empire-state-v2";
+const STORAGE_KEY = "space-group-empire-state-v3";
 
 export const DEFAULT_SPACE_CORE: SpaceCoreConfig = {
   name: "Space",
   groupName: "Space Group",
   tagline:
-    "Holding global nascida da Space, unindo streaming, cinema, redes sociais, esportes de elite e marcas próprias de consumo em um monopólio em expansão.",
-  sector: "Aeroespacial & Defesa",
+    "Organização de Esports nascida no Free Fire que expandiu para LoL, CS, Dota 2 e Rainbow Six Siege até virar o conglomerado global Space Group.",
+  sector: "Esports & Gaming",
   headquarters: "Brazil",
-  baseValuationUsd: 25_000_000_000,
-  annualRevenueUsd: 5_200_000_000,
+  baseValuationUsd: 10_000_000_000,
+  annualRevenueUsd: 2_100_000_000,
 };
 
 /**
@@ -305,14 +305,14 @@ export function createInitialEmpireState(): EmpireState {
         role: "assistant",
         speaker: "Conselho Executivo — Space Group",
         content:
-          "Bem-vindo à sala de comando da Space Group, CEO. Já consolidamos suas 13 empresas e marcas próprias (Netflix, Instagram, WhatsApp, Marvel, Blumhouse, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates). Temos um desafio antitruste ativo na aba Crises & Eventos e o mercado global aberto para novas negociações de M&A. Qual é sua próxima jogada?",
+          "Bem-vindo à sala de comando da Space Group, CEO. A Space — que começou como time de Free Fire e dominou LoL, CS, Dota 2 e R6 — hoje lidera um conglomerado com 13 empresas e marcas próprias (Netflix, Instagram, WhatsApp, Marvel, Blumhouse, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates). Temos um desafio antitruste ativo em Crises & Eventos e o mercado global aberto para negociações. Qual é sua próxima jogada?",
         timestamp: now,
       },
     ],
     history: [
       {
         timestamp: now,
-        label: "Fundação Space",
+        label: "Space Esports (FF/LoL/CS)",
         marketCapUsd: DEFAULT_SPACE_CORE.baseValuationUsd,
         sumOfPartsUsd: DEFAULT_SPACE_CORE.baseValuationUsd,
         companyCount: 1,
