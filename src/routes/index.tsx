@@ -9,6 +9,7 @@ import {
   Building2,
   Calendar,
   CalendarCheck2,
+  Cloud,
   Crown,
   Download,
   Flame,
@@ -25,6 +26,8 @@ import {
 import { AcquireModal } from "@/components/space/AcquireModal";
 import { AcquisitionTerminal } from "@/components/space/AcquisitionTerminal";
 import { AiKeysModal } from "@/components/space/AiKeysModal";
+import { CloudAccountModal } from "@/components/space/CloudAccountModal";
+import { useCloudSync } from "@/lib/use-cloud-sync";
 import { AiValuationPanel } from "@/components/space/AiValuationPanel";
 import { BoardroomChat } from "@/components/space/BoardroomChat";
 import { DivisionsPanel } from "@/components/space/DivisionsPanel";
@@ -180,6 +183,7 @@ function SpaceGroupTerminal() {
   const [editDivisionOpen, setEditDivisionOpen] = useState(false);
   const [monthlyModalOpen, setMonthlyModalOpen] = useState(false);
   const [keysModalOpen, setKeysModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
   const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
@@ -213,6 +217,15 @@ function SpaceGroupTerminal() {
     if (!hydrated) return;
     saveEmpireState(empire);
   }, [empire, hydrated]);
+
+  const cloud = useCloudSync({
+    empire,
+    hydrated,
+    onRestore: (restored) => {
+      setEmpire(restored);
+      if (restored.pendingMonthlyClosing) setMonthlyModalOpen(true);
+    },
+  });
 
   const aiAvailable =
     apiKeys.length > 0 || serverAiStatus.hasServerGeminiKeys || serverAiStatus.hasLovableGateway;
@@ -1397,6 +1410,31 @@ function SpaceGroupTerminal() {
                   : "Chaves IA"}
             </Button>
 
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCloudModalOpen(true)}
+              title={cloud.session?.user.email ?? "Entrar para salvar na nuvem"}
+              className={`gap-1.5 text-xs ${
+                cloud.status === "error"
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : cloud.session
+                    ? "border-emerald/40 bg-emerald/10 text-emerald hover:bg-emerald/20"
+                    : "border-gold/40 bg-gold/10 text-gold hover:bg-gold/20"
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              {!cloud.session
+                ? "Entrar / Salvar Nuvem"
+                : cloud.status === "syncing"
+                  ? "Salvando..."
+                  : cloud.status === "error"
+                    ? "Erro na nuvem"
+                    : cloud.lastSavedAt
+                      ? `Salvo ${new Date(cloud.lastSavedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+                      : "Nuvem ativa"}
+            </Button>
+
             <Button size="sm" onClick={() => setActiveTab("acquire")} className="gap-1.5 text-xs">
               <ShoppingBag className="h-3.5 w-3.5" />
               M&amp;A
@@ -1684,6 +1722,20 @@ function SpaceGroupTerminal() {
         open={editDivisionOpen}
         onOpenChange={setEditDivisionOpen}
         onSave={handleSaveDivision}
+      />
+
+      <CloudAccountModal
+        open={cloudModalOpen}
+        onOpenChange={setCloudModalOpen}
+        session={cloud.session}
+        status={cloud.status}
+        lastSavedAt={cloud.lastSavedAt}
+        lastError={cloud.lastError}
+        onSignIn={cloud.signIn}
+        onSignUp={cloud.signUp}
+        onSignOut={cloud.signOut}
+        onUploadNow={cloud.uploadNow}
+        onRestoreNow={cloud.restoreNow}
       />
 
       <AiKeysModal

@@ -369,6 +369,18 @@ export function saveEmpireState(state: EmpireState): void {
   }
 }
 
+export function parseEmpireStateObject(value: unknown): EmpireState | null {
+  const parsed = EmpireStateSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const data = parsed.data as EmpireState;
+  return {
+    ...data,
+    boardMessages: Array.isArray(data.boardMessages) ? data.boardMessages : [],
+    axionMessages: Array.isArray(data.axionMessages) ? data.axionMessages : [],
+    sofiaMessages: Array.isArray(data.sofiaMessages) ? data.sofiaMessages : [],
+  };
+}
+
 export function parseImportedEmpireJson(rawJson: string): {
   state: EmpireState | null;
   error: string | null;
