@@ -37,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { loadSavedApiKeys, saveApiKeys } from "@/lib/ai-keys";
 import {
   chatWithBoardroom,
+  chatWithExecutiveContact,
   generateCorporateEvent,
   resolveEventDecision,
 } from "@/lib/ai-simulation.functions";
@@ -55,6 +56,7 @@ import {
 } from "@/lib/storage";
 import type {
   AcquiredCompany,
+  ChatChannelId,
   CorporateEvent,
   DivisionOverride,
   EmpireState,
@@ -110,6 +112,8 @@ function SpaceGroupTerminal() {
   const [editingDivision, setEditingDivision] = useState<SpaceDivisionSummary | null>(null);
   const [editDivisionOpen, setEditDivisionOpen] = useState(false);
   const [keysModalOpen, setKeysModalOpen] = useState(false);
+  const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
+  const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -120,6 +124,7 @@ function SpaceGroupTerminal() {
   const callGenerateEvent = useServerFn(generateCorporateEvent);
   const callResolveEvent = useServerFn(resolveEventDecision);
   const callBoardChat = useServerFn(chatWithBoardroom);
+  const callDirectContactChat = useServerFn(chatWithExecutiveContact);
 
   // Hydrate persisted empire state & API key pool on client
   useEffect(() => {
@@ -362,45 +367,83 @@ function SpaceGroupTerminal() {
     },
   });
 
-  const boardChatMutation = useMutation({
-    mutationFn: (messageText: string) =>
-      callBoardChat({
+  const chatMutation = useMutation({
+    mutationFn: async (vars: { channel: ChatChannelId; messageText: string }) => {
+      setSendingChatChannel(vars.channel);
+      const sourceThread =
+        vars.channel === "axion"
+          ? empire.axionMessages
+          : vars.channel === "sofia"
+            ? empire.sofiaMessages
+            : empire.boardMessages;
+
+      const cleanHistory = sourceThread.map((m) => ({
+        id: m.id,
+        role: m.role,
+        speaker: m.speaker,
+        content: m.content,
+        timestamp: m.timestamp,
+      }));
+
+      if (vars.channel === "boardroom") {
+        const res = await callBoardChat({
+          data: {
+            core: empire.core,
+            acquisitions: empire.acquisitions,
+            spaceGroupRank: rankedResult.spaceGroupRank,
+            spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
+            reputationScore: empire.reputationScore,
+            activeEvents,
+            history: cleanHistory,
+            userMessage: vars.messageText,
+            divisionsSummary: divisionsPromptSummary,
+            apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
+          },
+        });
+        return { channel: vars.channel, res };
+      }
+
+      const res = await callDirectContactChat({
         data: {
+          channel: vars.channel,
           core: empire.core,
           acquisitions: empire.acquisitions,
           spaceGroupRank: rankedResult.spaceGroupRank,
           spaceGroupMarketCapUsd: activeValuation.aiMarketCapUsd,
           reputationScore: empire.reputationScore,
           activeEvents,
-          history: empire.boardMessages.map((m) => ({
-            id: m.id,
-            role: m.role,
-            speaker: m.speaker,
-            content: m.content,
-            timestamp: m.timestamp,
-          })),
-          userMessage: messageText,
+          history: cleanHistory,
+          userMessage: vars.messageText,
           divisionsSummary: divisionsPromptSummary,
           apiKeys: apiKeys.length > 0 ? apiKeys : undefined,
         },
-      }),
-    onSuccess: (res) => {
-      setEmpire((prev) => ({
-        ...prev,
-        boardMessages: [
-          ...prev.boardMessages.slice(-30),
-          {
-            id: `board-${Date.now()}`,
-            role: "assistant",
-            speaker: res.speaker,
-            content: res.reply,
-            timestamp: new Date().toISOString(),
-            aiMeta: res.aiMeta,
-          },
-        ],
-      }));
+      });
+      return { channel: vars.channel, res };
     },
-    onError: () => toast.error("Falha ao conversar com o Conselho Executivo."),
+    onSuccess: ({ channel, res }) => {
+      setSendingChatChannel(null);
+      const replyMsg = {
+        id: `${channel}-${Date.now()}`,
+        role: "assistant" as const,
+        speaker: res.speaker,
+        content: res.reply,
+        timestamp: new Date().toISOString(),
+        aiMeta: res.aiMeta,
+      };
+      setEmpire((prev) => {
+        if (channel === "axion") {
+          return { ...prev, axionMessages: [...prev.axionMessages.slice(-30), replyMsg] };
+        }
+        if (channel === "sofia") {
+          return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-30), replyMsg] };
+        }
+        return { ...prev, boardMessages: [...prev.boardMessages.slice(-30), replyMsg] };
+      });
+    },
+    onError: () => {
+      setSendingChatChannel(null);
+      toast.error("Falha ao enviar mensagem neste canal.");
+    },
   });
 
   const refreshRankingMutation = useMutation({
@@ -596,21 +639,36 @@ function SpaceGroupTerminal() {
     toast.success(`Empresa-mãe ${nextCore.name} atualizada.`);
   };
 
-  const handleSendBoardMessage = (messageText: string) => {
-    setEmpire((prev) => ({
-      ...prev,
-      boardMessages: [
-        ...prev.boardMessages.slice(-30),
-        {
-          id: `ceo-${Date.now()}`,
-          role: "user",
-          speaker: `CEO — ${prev.core.groupName}`,
-          content: messageText,
-          timestamp: new Date().toISOString(),
-        },
-      ],
-    }));
-    boardChatMutation.mutate(messageText);
+  const handleSendChatMessage = (channel: ChatChannelId, messageText: string) => {
+    const userMsg = {
+      id: `ceo-${Date.now()}`,
+      role: "user" as const,
+      speaker: `CEO — ${empire.core.groupName}`,
+      content: messageText,
+      timestamp: new Date().toISOString(),
+    };
+
+    setEmpire((prev) => {
+      if (channel === "axion") {
+        return { ...prev, axionMessages: [...prev.axionMessages.slice(-30), userMsg] };
+      }
+      if (channel === "sofia") {
+        return { ...prev, sofiaMessages: [...prev.sofiaMessages.slice(-30), userMsg] };
+      }
+      return { ...prev, boardMessages: [...prev.boardMessages.slice(-30), userMsg] };
+    });
+
+    chatMutation.mutate({ channel, messageText });
+  };
+
+  const handleResetChatChannel = (channel: ChatChannelId) => {
+    const fresh = createInitialEmpireState();
+    setEmpire((prev) => {
+      if (channel === "axion") return { ...prev, axionMessages: fresh.axionMessages };
+      if (channel === "sofia") return { ...prev, sofiaMessages: fresh.sofiaMessages };
+      return { ...prev, boardMessages: fresh.boardMessages };
+    });
+    toast.info("Conversa reiniciada.");
   };
 
   const handleExport = () => {
@@ -806,7 +864,7 @@ function SpaceGroupTerminal() {
             </TabsTrigger>
             <TabsTrigger value="boardroom" className="gap-1.5 py-2.5 text-xs">
               <MessageSquare className="h-4 w-4 text-primary" />
-              Conselho IA
+              Chats IA (3)
             </TabsTrigger>
             <TabsTrigger value="portfolio" className="gap-1.5 py-2.5 text-xs">
               <Building2 className="h-4 w-4 text-emerald" />
@@ -876,9 +934,16 @@ function SpaceGroupTerminal() {
           <TabsContent value="boardroom" className="mt-0">
             <BoardroomChat
               groupName={empire.core.groupName}
-              messages={empire.boardMessages}
-              isSending={boardChatMutation.isPending}
-              onSendMessage={handleSendBoardMessage}
+              activeChannel={activeChatChannel}
+              onSelectChannel={setActiveChatChannel}
+              threads={{
+                boardroom: empire.boardMessages,
+                axion: empire.axionMessages,
+                sofia: empire.sofiaMessages,
+              }}
+              sendingChannel={sendingChatChannel}
+              onSendMessage={handleSendChatMessage}
+              onResetChannel={handleResetChatChannel}
             />
           </TabsContent>
 

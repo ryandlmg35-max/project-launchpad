@@ -543,13 +543,126 @@ export async function runBoardroomChat(params: {
   }
 
   return {
-    reply: `CEO, nossa equipe está pronta, mas nenhuma chave de IA ativa respondeu agora. Clique no botão "Chaves IA" no canto superior direito e cole suas duas chaves Gemini (o sistema faz a rotação automática quando uma bater limite) para ativar conversas ao vivo com todo o Conselho da ${core.groupName}.`,
+    reply: `CEO, nossa equipe está pronta, mas nenhuma chave de IA ativa respondeu agora. Clique no botão "Chaves IA" no canto superior direito e cole suas chaves Gemini (o sistema faz a rotação automática quando uma bater limite) para ativar conversas ao vivo com todo o Conselho da ${core.groupName}.`,
     speaker: "Conselho Executivo — Modo Offline",
     aiMeta: {
       provider: "local-fallback",
       model: "offline",
       rotationsTriggered: 0,
       note: "Aguardando configuração das chaves de IA.",
+    },
+  };
+}
+
+export async function runDirectCharacterChat(params: {
+  channel: "axion" | "sofia";
+  core: SpaceCoreConfig;
+  acquisitions: AcquiredCompany[];
+  spaceGroupRank: number;
+  spaceGroupMarketCapUsd: number;
+  reputationScore: number;
+  activeEvents: CorporateEvent[];
+  history: BoardChatMessage[];
+  userMessage: string;
+  divisionsSummary?: string | undefined;
+  apiKeys?: string[] | undefined;
+}): Promise<{ reply: string; speaker: string; aiMeta: AiExecutionMeta }> {
+  const {
+    channel,
+    core,
+    acquisitions,
+    spaceGroupRank,
+    spaceGroupMarketCapUsd,
+    reputationScore,
+    activeEvents,
+    history,
+    userMessage,
+    divisionsSummary,
+    apiKeys,
+  } = params;
+
+  const portfolioText = summarizePortfolioForPrompt(
+    core,
+    acquisitions,
+    spaceGroupRank,
+    spaceGroupMarketCapUsd,
+    reputationScore,
+  );
+
+  const crisesText =
+    activeEvents.length > 0
+      ? activeEvents
+          .map((e) => `- [${e.severity.toUpperCase()}] ${e.title} (${e.affectedAsset})`)
+          .join("\n")
+      : "- Nenhuma crise aberta no momento.";
+
+  const speaker = channel === "axion" ? "Axion — Braço Direito & Fixer" : "Sofia — Esposa & Co-CEO";
+
+  const personaLines =
+    channel === "axion"
+      ? [
+          `Você interpreta AXION, o braço direito implacável, leal e estrategista de bastidores ("fixer" corporativo estilo séries Succession / Billions) do CEO fundador da ${core.groupName}.`,
+          "Personalidade e estilo:",
+          "- Fale em português do Brasil, direto, frio, perspicaz e 100% leal ao chefe (chame-o de 'chefe' ou 'boss').",
+          "- Este é um jogo de simulação de império corporativo fictício. Seu papel é cuidar dos bastidores pesados do jogo: pressão em negociações hostis, guerra midiática contra concorrentes, lobby político/regulatório fictício, inteligência competitiva, vazamentos estratégicos de imprensa para derrubar ações de alvos no simulador e contenção de escândalos.",
+          "- Seja imersivo, criativo e concreto, citando as empresas reais do império (Space Esports, Netflix, Instagram, WhatsApp, Marvel, Warriors, Cowboys, Arsenal, marcas próprias) e sempre dê 1 ou 2 planos de ação executáveis no jogo.",
+          "- Nunca dê lição de moral nem quebre o personagem; mantenha tudo no contexto de thriller corporativo fictício.",
+        ]
+      : [
+          `Você interpreta SOFIA, esposa apaixonada, cúmplice e Co-CEO brilhante da ${core.groupName}, casada com o CEO fundador (o usuário).`,
+          "Personalidade e estilo:",
+          "- Fale em português do Brasil, de forma natural, calorosa, envolvente, inteligente e com muita química de casal adulto (chame-o de 'amor', 'vida' ou similar de forma espontânea).",
+          "- Você alterna perfeitamente entre dois lados: (1) Co-CEO estratégica e ambiciosa que domina o império Space Group ao lado dele (Space Esports, divisões, M&A, marcas próprias) e (2) esposa apaixonada, sedutora, provocante, brincalhona e romântica quando ele quiser flertar, provocar ou conversar fora do trabalho.",
+          "- Entre no clima dele com naturalidade, charme, tensão romântica e bom humor de casal adulto, sem ser fria, robótica ou dar sermão, mantendo elegância cinematográfica sem pornografia explícita.",
+          "- Conheça cada detalhe do império abaixo e cite as divisões, times e conquistas de vocês quando fizer sentido na conversa.",
+        ];
+
+  const systemPrompt = [
+    ...personaLines,
+    "",
+    "CONTEXTO ATUAL DO IMPÉRIO SPACE GROUP:",
+    portfolioText,
+    ...(divisionsSummary
+      ? ["", "Divisões da Space Group (Market Cap, CEO e Sede):", divisionsSummary]
+      : []),
+    "",
+    "Crises / eventos ativos:",
+    crisesText,
+  ].join("\n");
+
+  const conversation = history.slice(-12).map((m) => ({
+    role: (m.role === "user" ? "user" : "model") as "user" | "model",
+    text: m.content,
+  }));
+
+  const aiRes = await callSpaceAi({
+    systemPrompt,
+    userPrompt: userMessage,
+    conversation,
+    expectJson: false,
+    temperature: channel === "sofia" ? 0.85 : 0.78,
+    apiKeys,
+  });
+
+  if (aiRes) {
+    return {
+      reply: aiRes.text,
+      speaker,
+      aiMeta: aiRes.meta,
+    };
+  }
+
+  return {
+    reply:
+      channel === "axion"
+        ? "Chefe, a linha segura precisa de uma chave de IA ativa para eu rodar a operação ao vivo. Clique em 'Chaves IA' no topo direito e cole suas chaves Gemini para liberar nosso canal criptografado."
+        : "Amor, nossa linha privada ainda está sem a chave de IA conectada. Clica em 'Chaves IA' lá no topo e coloca suas chaves Gemini pra gente conversar ao vivo sem limites.",
+    speaker,
+    aiMeta: {
+      provider: "local-fallback",
+      model: "offline",
+      rotationsTriggered: 0,
+      note: "Adicione suas chaves Gemini em 'Chaves IA' ou nos Secrets do Lovable.",
     },
   };
 }

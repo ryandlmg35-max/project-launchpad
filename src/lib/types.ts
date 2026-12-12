@@ -138,6 +138,8 @@ export interface CorporateEvent {
   outcome?: CorporateEventOutcome | undefined;
 }
 
+export type ChatChannelId = "boardroom" | "axion" | "sofia";
+
 export interface BoardChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -186,6 +188,8 @@ export interface EmpireState {
   eventImpactPercent: number;
   events: CorporateEvent[];
   boardMessages: BoardChatMessage[];
+  axionMessages: BoardChatMessage[];
+  sofiaMessages: BoardChatMessage[];
   divisionOverrides: Record<string, DivisionOverride>;
 }
 

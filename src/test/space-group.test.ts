@@ -60,6 +60,8 @@ describe("Space Group initial empire and valuation engine", () => {
     expect(empire.core.sector).toBe("Esports & Gaming");
     expect(empire.core.tagline).toContain("Free Fire");
     expect(empire.acquisitions).toHaveLength(13);
+    expect(empire.axionMessages.length).toBeGreaterThan(0);
+    expect(empire.sofiaMessages.length).toBeGreaterThan(0);
     const names = empire.acquisitions.map((a) => a.name);
     expect(names).toContain("Netflix");
     expect(names).toContain("Marvel Studios");

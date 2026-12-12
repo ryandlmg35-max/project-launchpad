@@ -284,6 +284,32 @@ function createInitialEvent(nowIso: string): CorporateEvent {
   };
 }
 
+function createInitialAxionMessages(now: string) {
+  return [
+    {
+      id: "axion-welcome",
+      role: "assistant" as const,
+      speaker: "Axion — Braço Direito & Fixer",
+      content:
+        "Linha criptografada ativa, chefe. Já mapeei os pontos fracos dos concorrentes da Space Group e tenho dossiês prontos sobre os reguladores e rivais de mídia, esportes e tech. Se quiser derrubar o preço de algum alvo antes da compra, vazar notícia estratégica ou limpar alguma crise sem sujar seu nome, é só dar a ordem.",
+      timestamp: now,
+    },
+  ];
+}
+
+function createInitialSofiaMessages(now: string) {
+  return [
+    {
+      id: "sofia-welcome",
+      role: "assistant" as const,
+      speaker: "Sofia — Esposa & Co-CEO",
+      content:
+        "Oi, amor. Acabei de revisar os números das nossas divisões e já estamos botando pressão no topo do ranking mundial — quem diria que aquele time de Free Fire ia virar esse império todo com a gente no comando. Me conta: agora você quer falar de negócios comigo como Co-CEO ou fechar a porta da sala pra gente conversar a sós?",
+      timestamp: now,
+    },
+  ];
+}
+
 export function createInitialEmpireState(): EmpireState {
   const now = new Date().toISOString();
   const initialAcqs = createInitialAcquisitions(now);
@@ -310,6 +336,8 @@ export function createInitialEmpireState(): EmpireState {
         timestamp: now,
       },
     ],
+    axionMessages: createInitialAxionMessages(now),
+    sofiaMessages: createInitialSofiaMessages(now),
     history: [
       {
         timestamp: now,
@@ -347,6 +375,8 @@ const EmpireStateSchema = z.object({
   eventImpactPercent: z.number().finite().min(-35).max(35).default(0),
   events: z.array(z.any()).default([]),
   boardMessages: z.array(z.any()).default([]),
+  axionMessages: z.array(z.any()).optional(),
+  sofiaMessages: z.array(z.any()).optional(),
   divisionOverrides: z
     .record(
       z.string(),
@@ -371,7 +401,19 @@ export function loadEmpireState(): EmpireState {
     if (!parsed.success) {
       return createInitialEmpireState();
     }
-    return parsed.data as EmpireState;
+    const now = new Date().toISOString();
+    const data = parsed.data as EmpireState;
+    return {
+      ...data,
+      axionMessages:
+        Array.isArray(data.axionMessages) && data.axionMessages.length > 0
+          ? data.axionMessages
+          : createInitialAxionMessages(now),
+      sofiaMessages:
+        Array.isArray(data.sofiaMessages) && data.sofiaMessages.length > 0
+          ? data.sofiaMessages
+          : createInitialSofiaMessages(now),
+    };
   } catch {
     return createInitialEmpireState();
   }

@@ -5,6 +5,7 @@ import {
   generateRandomCorporateEvent,
   resolveCorporateEvent,
   runBoardroomChat,
+  runDirectCharacterChat,
   runNegotiationTurn,
 } from "./ai-simulation.server";
 import { AcquiredCompanySchema, SpaceCoreSchema } from "./valuation.functions";
@@ -154,6 +155,38 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     return runBoardroomChat(data);
+  });
+
+export const chatWithExecutiveContact = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        channel: z.enum(["axion", "sofia"]),
+        core: SpaceCoreSchema,
+        acquisitions: z.array(AcquiredCompanySchema).max(200),
+        spaceGroupRank: z.number().int().min(1),
+        spaceGroupMarketCapUsd: z.number().finite().min(0),
+        reputationScore: z.number().finite().min(0).max(100),
+        activeEvents: z.array(CorporateEventSchema).max(10),
+        history: z
+          .array(
+            z.object({
+              id: z.string(),
+              role: z.enum(["user", "assistant"]),
+              speaker: z.string(),
+              content: z.string(),
+              timestamp: z.string(),
+            }),
+          )
+          .max(30),
+        userMessage: z.string().trim().min(1).max(1200),
+        divisionsSummary: z.string().max(2500).optional(),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runDirectCharacterChat(data);
   });
 
 export const testAiKeyPool = createServerFn({ method: "POST" })
