@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Web search goes through the Firecrawl connector via the Lovable gateway in `src/lib/search.server.ts`; why: managed credentials, no provider key in code.
+- Server logic lives in `src/lib/<feature>.functions.ts` (server fns) + `<feature>.server.ts` (helpers); why: keeps secrets out of the client bundle as the app grows.
+- DB writes happen server-side with the admin client; tables expose read-only RLS to visitors unless sign-in is added; why: no auth yet.
