@@ -3,6 +3,7 @@ import { Bot, Heart, Loader2, Lock, Send, ShieldAlert, Sparkles, Trash2, User } 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatUsdCompact } from "@/lib/format";
 import type { BoardChatMessage, ChatChannelId } from "@/lib/types";
 
 interface BoardroomChatProps {
@@ -277,6 +278,25 @@ export function BoardroomChat({
                     )}
                   </div>
                   <p className="whitespace-pre-wrap">{msg.content}</p>
+                  {typeof msg.cashDeltaUsd === "number" && msg.cashDeltaUsd !== 0 && (
+                    <div
+                      className={`mt-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                        msg.cashDeltaUsd > 0
+                          ? "border-emerald/40 bg-emerald/15 text-emerald"
+                          : "border-destructive/40 bg-destructive/15 text-destructive"
+                      }`}
+                    >
+                      <span>
+                        {msg.cashDeltaUsd > 0 ? "+" : ""}
+                        {formatUsdCompact(msg.cashDeltaUsd)}
+                      </span>
+                      {msg.cashReason && (
+                        <span className="font-sans text-[10px] font-normal opacity-90">
+                          • {msg.cashReason}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { callSpaceAi, extractJsonFromAiText } from "./ai-provider.server";
+import { formatSimDate, formatSimMonthYear } from "./calendar";
+import type { SpaceDivisionSummary } from "./divisions";
 import { formatUsdCompact } from "./format";
 import type {
   AcquiredCompany,
@@ -7,9 +9,12 @@ import type {
   BoardChatMessage,
   CorporateEvent,
   CorporateEventOutcome,
+  DivisionMonthlyReport,
   GlobalCompany,
+  MonthlyClosingReport,
   NegotiationMessage,
   NegotiationTurnResult,
+  SimCalendarDate,
   SpaceCoreConfig,
   WorldPulseResult,
 } from "./types";
@@ -32,12 +37,12 @@ const WorldPulseResponseSchema = z.object({
   affectedAsset: z.string().min(2).max(120),
   category: z.string().min(2).max(80),
   briefing: z.string().min(20).max(1000),
-  // Populated when mode === "autonomous" (applied immediately without CEO approval)
   headline: z.string().max(200).optional(),
   narrative: z.string().max(1100).optional(),
   valuationDeltaPercent: z.number().finite().min(-8).max(8).optional(),
   reputationDelta: z.number().finite().min(-15).max(15).optional(),
-  // Optional dynamic suggestions generated live by AI when mode === "challenge"
+  cashDeltaUsd: z.number().finite().min(-25e9).max(25e9).optional(),
+  cashReason: z.string().max(180).optional(),
   options: z
     .array(
       z.object({
@@ -49,7 +54,6 @@ const WorldPulseResponseSchema = z.object({
     )
     .max(3)
     .optional(),
-  // Optional spontaneous message sent by Axion, Sofia, or Boardroom reacting to this live event
   proactiveMessage: z
     .object({
       channel: z.enum(["axion", "sofia", "boardroom"]),
@@ -65,6 +69,34 @@ const ResolvedEventSchema = z.object({
   narrative: z.string().min(20).max(1200),
   valuationDeltaPercent: z.number().finite().min(-10).max(10),
   reputationDelta: z.number().finite().min(-20).max(20),
+  cashDeltaUsd: z.number().finite().min(-30e9).max(30e9).default(0),
+  cashReason: z.string().max(180).default(""),
+});
+
+const ChatWithConsequenceSchema = z.object({
+  reply: z.string().min(2).max(2000),
+  cashDeltaUsd: z.number().finite().min(-20e9).max(20e9).default(0),
+  cashReason: z.string().max(180).default(""),
+  reputationDelta: z.number().finite().min(-10).max(10).default(0),
+});
+
+const MonthlyClosingAiSchema = z.object({
+  executiveVerdict: z.string().min(15).max(900),
+  divisions: z
+    .array(
+      z.object({
+        divisionId: z.string().min(1),
+        employeesCount: z.number().int().min(1).max(5_000_000),
+        ceoSalaryUsd: z.number().finite().min(10_000).max(50_000_000),
+        staffPayrollUsd: z.number().finite().min(50_000).max(50_000_000_000),
+        monthlyRevenueUsd: z.number().finite().min(0).max(200_000_000_000),
+        operatingExpensesUsd: z.number().finite().min(0).max(180_000_000_000),
+        monthlyTargetUsd: z.number().finite().min(0).max(200_000_000_000),
+        targetMet: z.boolean(),
+        performanceNote: z.string().min(10).max(320),
+      }),
+    )
+    .min(1),
 });
 
 function summarizePortfolioForPrompt(
@@ -73,6 +105,8 @@ function summarizePortfolioForPrompt(
   spaceGroupRank: number,
   spaceGroupMarketCapUsd: number,
   reputationScore: number,
+  cashBalanceUsd?: number,
+  simDate?: SimCalendarDate,
 ): string {
   const list = acquisitions
     .map(
@@ -81,10 +115,18 @@ function summarizePortfolioForPrompt(
     )
     .join("\n");
 
+  const cashLine =
+    typeof cashBalanceUsd === "number"
+      ? `Caixa Líquido Atual: ${formatUsdCompact(cashBalanceUsd)}${cashBalanceUsd < 0 ? " (EM DÍVIDA / SALDO NEGATIVO!)" : ""}`
+      : "";
+  const dateLine = simDate ? `Data Atual no Simulador: ${formatSimDate(simDate)}` : "";
+
   return [
     `Holding: ${core.groupName} (empresa-mãe original: ${core.name})`,
     `História oficial da Space: começou originalmente como um time de Esports no Free Fire, expandiu para League of Legends (LoL), Counter-Strike (CS), Dota 2 e Rainbow Six Siege (R6), e depois adquiriu gigantes globais até se transformar no conglomerado Space Group.`,
+    ...(dateLine ? [dateLine] : []),
     `Ranking Mundial Atual: #${spaceGroupRank} | Market Cap Consolidado: ${formatUsdCompact(spaceGroupMarketCapUsd)} | Reputação Pública: ${reputationScore}/100`,
+    ...(cashLine ? [cashLine] : []),
     `Empresas e marcas atualmente dentro da Space Group (${acquisitions.length}):`,
     list || "- Apenas a empresa-mãe Space",
   ].join("\n");
@@ -97,6 +139,8 @@ export async function runNegotiationTurn(params: {
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd?: number | undefined;
+  simDate?: SimCalendarDate | undefined;
   offerValuationUsd: number;
   offerPercent: number;
   userMessage: string;
@@ -111,6 +155,8 @@ export async function runNegotiationTurn(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
     offerValuationUsd,
     offerPercent,
     userMessage,
@@ -125,13 +171,15 @@ export async function runNegotiationTurn(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
   );
 
   const systemPrompt = [
     `Você é o CEO / dono da mesa da empresa "${target.name}" (${target.symbol}, ${target.sector}, Market Cap atual ${formatUsdCompact(target.marketCapUsd)}), numa ligação fechada / jantar privado com o dono da ${core.groupName}.`,
     "Como falar:",
     "- Fale como um bilionário de carne e osso em português natural do Brasil — direto, com ego, ironia ou interesse real dependendo da oferta. Nada de texto engessado de comunicado à imprensa nem bullet points.",
-    "- Reaja exatamente ao que ele acabou de falar (se ele blefou, desafie; se jogou pesado ou ofereceu algo inteligente, sinta a pressão; se a oferta for ridícula, ria na cara dele).",
+    "- Reaja exatamente ao que ele acabou de falar (se o caixa da Space estiver negativo, pode jogar isso na cara dele ou exigir garantias; se ele ofereceu algo forte, sinta a pressão).",
     "- Seja conciso (2 a 5 frases naturais). Só mencione empresas da Space Group se realmente fizer sentido na conversa.",
     "- Responda ESTRITAMENTE em JSON válido com: reply (string), counterpartyName (string), mood ('receptivo'|'cauteloso'|'duro'|'hostil'|'acordo_fechado'), dealProgress (0..100), counterValuationUsd (número inteiro em USD), counterPercent (1..100), dealApproved (boolean), keyObjection (frase curta).",
   ].join("\n");
@@ -203,17 +251,14 @@ export async function runNegotiationTurn(params: {
   }
 }
 
-/**
- * Autonomous AI World Director — zero pre-programmed events, zero scripts.
- * Analyzes the exact live state of Space Group (companies, divisions, CEOs, recent news,
- * and recent Axion/Sofia/Boardroom chats) and generates whatever naturally unfolds next.
- */
 export async function runAutonomousWorldPulse(params: {
   core: SpaceCoreConfig;
   acquisitions: AcquiredCompany[];
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
   divisionsSummary?: string | undefined;
   recentEventsSummary: string[];
   recentChatsSummary: string;
@@ -226,6 +271,8 @@ export async function runAutonomousWorldPulse(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
     divisionsSummary,
     recentEventsSummary,
     recentChatsSummary,
@@ -239,20 +286,23 @@ export async function runAutonomousWorldPulse(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
   );
 
-  const entropySeed = `${new Date().toISOString()}#${Math.floor(Math.random() * 1_000_000)}`;
+  const entropySeed = `${formatSimDate(simDate)}#${Date.now()}#${Math.floor(Math.random() * 1_000_000)}`;
 
   const systemPrompt = [
     "Você é o Motor Vivo e Autônomo do Mundo Corporativo da Space Group.",
-    "NADA neste simulador é pré-programado: você observa o estado real e atual da Space Group (empresas, divisões, CEOs de divisão, ranking mundial, reputação, histórico recente de acontecimentos e conversas recentes com Axion, Sofia e o Conselho) e cria organicamente o próximo acontecimento coerente com o momento atual.",
-    "Pode ser qualquer acontecimento plausível no mundo real do negócio: pequeno ou gigantesco, cotidiano ou histórico — uma partida/campeonato da Space Esports (Free Fire, LoL, CS, Dota 2, R6), um resultado esportivo ou rumor de transferência (Warriors, Cowboys, Arsenal), repercussão viral envolvendo Space Wear / Space Drinks / Space Chocolates, reação a algo que o CEO acabou de combinar com o Axion ou a Sofia, movimento de concorrentes globais, lançamento de filme/série na Netflix/Marvel/Blumhouse, oscilação macroeconômica ou pressão regulatória.",
-    "Escolha livremente o campo 'mode':",
-    "- 'autonomous' (padrão na maioria das vezes): o evento JÁ ACONTECEU de forma autônoma no mundo sem o CEO precisar aprovar nada — forneça headline, narrative, valuationDeltaPercent (-6.0 a +6.5, podendo ser pequeno como +0.4 ou -0.7 para eventos leves, ou maior para choques reais) e reputationDelta (-12 a +12).",
-    "- 'challenge' (quando surgir uma encruzilhada estratégica onde faz sentido o CEO intervir se quiser): forneça briefing rico e 2 a 3 opções dinâmicas geradas na hora coerentes com a situação.",
-    "Se fizer sentido orgânico com o acontecimento, você também pode incluir 'proactiveMessage' com Axion (braço direito/fixer), Sofia (esposa/Co-CEO) ou o Conselho mandando uma mensagem espontânea ao CEO reagindo ao que acabou de acontecer (ou null se não precisar).",
-    "NUNCA repita acontecimentos anteriores listados.",
-    "Responda ESTRITAMENTE em JSON válido com: mode ('autonomous'|'challenge'), title, severity ('critico'|'alto'|'oportunidade'|'regulatorio'), affectedAsset, category, briefing, headline (se autonomous), narrative (se autonomous), valuationDeltaPercent (número, se autonomous), reputationDelta (inteiro, se autonomous), options (array opcional se challenge: [{id, label, riskLevel, hint}]), proactiveMessage ({channel: 'axion'|'sofia'|'boardroom', speaker, content} ou null).",
+    "NADA é pré-programado: analise o momento real da Space Group (data atual, caixa líquido positivo ou negativo, empresas, divisões, CEOs, acontecimentos recentes e conversas recentes com Axion, Sofia e o Conselho) e gere organicamente o próximo acontecimento coerente.",
+    "TODA ação e acontecimento tem consequência financeira real no caixa da Space Group! Sempre inclua 'cashDeltaUsd' realista em dólares inteiros (negativo para gastos/multas/manutenção/problemas/coisas do dia a dia como -$250000 ou -$45000000, ou positivo para vendas/patrocínios/bilheteria/premiações/receitas como +$18000000 ou +$420000000) e 'cashReason' curto explicando o lançamento no extrato.",
+    "Varie o porte naturalmente: tanto gastos/rendas menores e cotidianos (ex: reforma de gaming house, campanha viral da Space Drinks, premiação de campeonato da Space Esports, multa esportiva) quanto grandes movimentos bilionários (bilheteria Marvel/Netflix, processo antitruste, patrocínio global Warriors/Cowboys/Arsenal, consequência de algo combinado com Axion ou Sofia).",
+    "Se o caixa estiver NEGATIVO, os bancos, a mídia e o mercado reagem à alavancagem/dívida!",
+    "Escolha 'mode':",
+    "- 'autonomous' (na maioria das vezes): já aconteceu e aplica automaticamente o impacto no caixa, valuation e reputação sem exigir aprovação do CEO.",
+    "- 'challenge' (quando surgir uma decisão importante opcional para o CEO): briefing rico + 2 a 3 opções dinâmicas.",
+    "Se fizer sentido orgânico, inclua 'proactiveMessage' de Axion (papo solto de amigo/fixer), Sofia (esposa natural de WhatsApp) ou Conselho reagindo ao evento — ou null.",
+    "Responda ESTRITAMENTE em JSON válido com: mode ('autonomous'|'challenge'), title, severity ('critico'|'alto'|'oportunidade'|'regulatorio'), affectedAsset, category, briefing, headline, narrative, valuationDeltaPercent (-6..+6.5), reputationDelta (-12..+12), cashDeltaUsd (número inteiro em USD, positivo ou negativo), cashReason (string curta), options (se challenge), proactiveMessage ({channel, speaker, content} ou null).",
   ].join("\n");
 
   const userPrompt = [
@@ -264,14 +314,13 @@ export async function runAutonomousWorldPulse(params: {
     portfolioText,
     ...(divisionsSummary ? ["", "DIVISÕES E CEOS ATUAIS:", divisionsSummary] : []),
     "",
-    "ACONTECIMENTOS RECENTES (mantenha continuidade e NUNCA repita):",
-    recentEventsSummary.slice(0, 10).join("\n") ||
-      "- Mundo recém-iniciado, nenhum acontecimento anterior.",
+    "ACONTECIMENTOS RECENTES (NUNCA repita):",
+    recentEventsSummary.slice(0, 10).join("\n") || "- Nenhum acontecimento anterior.",
     "",
-    "TRECHOS RECENTES DOS CHATS (Axion, Sofia, Conselho):",
-    recentChatsSummary || "- Nenhuma conversa recente ainda.",
+    "CONVERSAS RECENTES (Axion, Sofia, Conselho — gere consequências reais do que combinaram!):",
+    recentChatsSummary || "- Nenhuma conversa recente.",
     "",
-    "Gere agora o próximo acontecimento 100% original e coerente com a situação atual em JSON estrito.",
+    "Gere o próximo acontecimento 100% original com impacto financeiro real em JSON estrito.",
   ].join("\n");
 
   const aiRes = await callSpaceAi({
@@ -286,11 +335,7 @@ export async function runAutonomousWorldPulse(params: {
   if (!aiRes) {
     return {
       event: null,
-      aiMeta: {
-        provider: "local-fallback",
-        model: "offline",
-        rotationsTriggered: 0,
-      },
+      aiMeta: { provider: "local-fallback", model: "offline", rotationsTriggered: 0 },
       error:
         "IA desconectada: adicione suas chaves Gemini em 'Chaves IA' (ou GEMINI_API_KEYS nos Secrets do Lovable) para ativar o mundo autônomo em tempo real.",
     };
@@ -303,8 +348,7 @@ export async function runAutonomousWorldPulse(params: {
       return {
         event: null,
         aiMeta: aiRes.meta,
-        error:
-          "Resposta inesperada do Motor de Mundo IA neste pulso; próximo pulso rodará automaticamente.",
+        error: "Resposta inesperada do Motor de Mundo IA neste pulso.",
       };
     }
 
@@ -331,8 +375,10 @@ export async function runAutonomousWorldPulse(params: {
               narrative: d.narrative || d.briefing,
               valuationDeltaPercent: Number((d.valuationDeltaPercent ?? 0).toFixed(1)),
               reputationDelta: Math.round(d.reputationDelta ?? 0),
+              cashDeltaUsd: Math.round(d.cashDeltaUsd ?? 0),
+              cashReason: d.cashReason || d.title,
               resolvedAt: nowIso,
-              decisionTaken: "Desdobramento autônomo de mercado (sem intervenção manual)",
+              decisionTaken: "Desdobramento autônomo de mercado",
               aiMeta: aiRes.meta,
             },
           }
@@ -362,6 +408,8 @@ export async function resolveCorporateEvent(params: {
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
   divisionsSummary?: string | undefined;
   apiKeys?: string[] | undefined;
 }): Promise<{ outcome: CorporateEventOutcome | null; error: string | null }> {
@@ -373,6 +421,8 @@ export async function resolveCorporateEvent(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
     divisionsSummary,
     apiKeys,
   } = params;
@@ -383,12 +433,14 @@ export async function resolveCorporateEvent(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
   );
 
   const systemPrompt = [
-    "Você é o Simulador de Mercado Financeiro e Imprensa Global (estilo Bloomberg / Financial Times) da Space Group.",
-    "Avalie com total liberdade e realismo a decisão tomada frente ao acontecimento ativo e determine consequências coerentes — podem ser ganhos expressivos, perdas pesadas, efeitos colaterais inesperados ou reviravoltas.",
-    "Responda ESTRITAMENTE em JSON válido com: headline (manchete forte em português), narrative (3 a 4 frases detalhando reação de Wall Street, público, reguladores e ativos afetados), valuationDeltaPercent (número entre -9.0 e +9.0), reputationDelta (inteiro entre -18 e +18).",
+    "Você é o Simulador de Mercado Financeiro e Consequências Reais da Space Group.",
+    "Avalie a decisão executada e calcule TANTO a reação do mercado quanto o impacto DIRETO em dólares no caixa da Space Group (`cashDeltaUsd`: negativo se custou dinheiro/multa/investimento, positivo se gerou receita/acordo/lucro).",
+    "Responda ESTRITAMENTE em JSON válido com: headline, narrative, valuationDeltaPercent (-9..+9), reputationDelta (-18..+18), cashDeltaUsd (inteiro em USD), cashReason (descrição curta pro extrato bancário da Space Group).",
   ].join("\n");
 
   const userPrompt = [
@@ -401,7 +453,7 @@ export async function resolveCorporateEvent(params: {
     "",
     `AÇÃO / DECISÃO EXECUTADA: "${decisionText}"`,
     "",
-    "Avalie o impacto real no mercado e responda em JSON estrito.",
+    "Avalie o impacto real no caixa e no mercado em JSON estrito.",
   ].join("\n");
 
   const aiRes = await callSpaceAi({
@@ -409,6 +461,7 @@ export async function resolveCorporateEvent(params: {
     userPrompt,
     expectJson: true,
     temperature: 0.7,
+    thinkingLevel: "low",
     apiKeys,
   });
 
@@ -435,6 +488,8 @@ export async function resolveCorporateEvent(params: {
         narrative: parsed.data.narrative,
         valuationDeltaPercent: Number(parsed.data.valuationDeltaPercent.toFixed(1)),
         reputationDelta: Math.round(parsed.data.reputationDelta),
+        cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
+        cashReason: parsed.data.cashReason || parsed.data.headline,
         resolvedAt: new Date().toISOString(),
         decisionTaken: decisionText,
         aiMeta: aiRes.meta,
@@ -450,30 +505,39 @@ export async function resolveCorporateEvent(params: {
   }
 }
 
+export interface ChatTurnResult {
+  reply: string;
+  speaker: string;
+  cashDeltaUsd: number;
+  cashReason: string;
+  reputationDelta: number;
+  aiMeta: AiExecutionMeta;
+  error?: string | undefined;
+}
+
 export async function runBoardroomChat(params: {
   core: SpaceCoreConfig;
   acquisitions: AcquiredCompany[];
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
   activeEvents: CorporateEvent[];
   recentEventsSummary?: string[] | undefined;
   history: BoardChatMessage[];
   userMessage: string;
   divisionsSummary?: string | undefined;
   apiKeys?: string[] | undefined;
-}): Promise<{
-  reply: string;
-  speaker: string;
-  aiMeta: AiExecutionMeta;
-  error?: string | undefined;
-}> {
+}): Promise<ChatTurnResult> {
   const {
     core,
     acquisitions,
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
     activeEvents,
     recentEventsSummary,
     history,
@@ -488,6 +552,8 @@ export async function runBoardroomChat(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
   );
 
   const crisesText =
@@ -495,16 +561,19 @@ export async function runBoardroomChat(params: {
       ? activeEvents
           .map((e) => `- [${e.severity.toUpperCase()}] ${e.title} (${e.affectedAsset})`)
           .join("\n")
-      : "- Nenhuma crise aberta aguardando intervenção.";
+      : "- Nenhuma crise aberta.";
 
   const systemPrompt = [
     `Você é o círculo executivo da ${core.groupName} numa conversa real e tensa de sala de guerra com o CEO fundador (estilo série Succession).`,
     "Regras de comunicação (OBRIGATÓRIO):",
     "- Fale em português brasileiro natural, direto e humano — como executivos de verdade conversando cara a cara, sem enrolação e sem jeito de robô/ChatGPT.",
-    "- PROIBIDO fazer listas numeradas gigantes, bullet points engessados, negritos corporativos excessivos ou repetir o nome de todas as empresas do portfólio sem necessidade.",
-    "- Responda de forma curta e afiada (1 a 2 parágrafos naturais), indo direto ao ponto do que o CEO perguntou e usando o contexto abaixo só como memória de fundo.",
+    "- PROIBIDO fazer listas numeradas, bullet points engessados ou repetir o nome de todas as empresas sem necessidade.",
+    "- Responda de forma curta e afiada (1 a 2 parágrafos naturais).",
+    "CONSEQUÊNCIAS NO CAIXA:",
+    "- Se a ordem do CEO envolver gasto real (campanha, investimento, contratação, evento, bônus) ou gerar receita imediata (lançamento, patrocínio, venda, acordo), informe o valor realista em dólares inteiros em 'cashDeltaUsd' (negativo para gasto, positivo para renda) e uma descrição curta em 'cashReason'. Se for só conversa/discussão sem gasto nem receita ainda, coloque cashDeltaUsd: 0 e cashReason: ''.",
+    '- Responda ESTRITAMENTE em JSON válido: { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10) }.',
     "",
-    "MEMÓRIA DE FUNDO (não recite isso, só saiba que é verdade):",
+    "MEMÓRIA DE FUNDO:",
     portfolioText,
     ...(divisionsSummary ? ["", "Divisões:", divisionsSummary] : []),
     ...(recentEventsSummary && recentEventsSummary.length > 0
@@ -524,7 +593,7 @@ export async function runBoardroomChat(params: {
     systemPrompt,
     userPrompt: userMessage,
     conversation,
-    expectJson: false,
+    expectJson: true,
     temperature: 0.82,
     thinkingLevel: "low",
     maxOutputTokens: 2048,
@@ -535,15 +604,37 @@ export async function runBoardroomChat(params: {
     return {
       reply: "",
       speaker: "Conselho Executivo — Space Group",
+      cashDeltaUsd: 0,
+      cashReason: "",
+      reputationDelta: 0,
       aiMeta: { provider: "local-fallback", model: "offline", rotationsTriggered: 0 },
       error:
         "Nenhuma chave de IA conectada. Adicione suas chaves Gemini em 'Chaves IA' ou nos Secrets do Lovable.",
     };
   }
 
+  try {
+    const parsed = ChatWithConsequenceSchema.safeParse(extractJsonFromAiText(aiRes.text));
+    if (parsed.success) {
+      return {
+        reply: parsed.data.reply,
+        speaker: "Conselho Executivo — Space Group",
+        cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
+        cashReason: parsed.data.cashReason,
+        reputationDelta: Math.round(parsed.data.reputationDelta),
+        aiMeta: aiRes.meta,
+      };
+    }
+  } catch {
+    // Graceful fallback to raw text if model replied outside JSON
+  }
+
   return {
     reply: aiRes.text,
     speaker: "Conselho Executivo — Space Group",
+    cashDeltaUsd: 0,
+    cashReason: "",
+    reputationDelta: 0,
     aiMeta: aiRes.meta,
   };
 }
@@ -555,18 +646,15 @@ export async function runDirectCharacterChat(params: {
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
   activeEvents: CorporateEvent[];
   recentEventsSummary?: string[] | undefined;
   history: BoardChatMessage[];
   userMessage: string;
   divisionsSummary?: string | undefined;
   apiKeys?: string[] | undefined;
-}): Promise<{
-  reply: string;
-  speaker: string;
-  aiMeta: AiExecutionMeta;
-  error?: string | undefined;
-}> {
+}): Promise<ChatTurnResult> {
   const {
     channel,
     core,
@@ -574,6 +662,8 @@ export async function runDirectCharacterChat(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
     activeEvents,
     recentEventsSummary,
     history,
@@ -588,6 +678,8 @@ export async function runDirectCharacterChat(params: {
     spaceGroupRank,
     spaceGroupMarketCapUsd,
     reputationScore,
+    cashBalanceUsd,
+    simDate,
   );
 
   const crisesText =
@@ -595,7 +687,7 @@ export async function runDirectCharacterChat(params: {
       ? activeEvents
           .map((e) => `- [${e.severity.toUpperCase()}] ${e.title} (${e.affectedAsset})`)
           .join("\n")
-      : "- Nenhuma crise pendente no momento.";
+      : "- Nenhuma crise pendente.";
 
   const speaker = channel === "axion" ? "Axion — Braço Direito & Fixer" : "Sofia — Esposa & Co-CEO";
 
@@ -603,27 +695,31 @@ export async function runDirectCharacterChat(params: {
     channel === "axion"
       ? [
           `Você é o AXION — braço direito, amigo de anos e fixer pessoal do dono da ${core.groupName}. Vocês cresceram juntos desde a época do time de Free Fire até virar esse império.`,
-          "JEITO DE FALAR (REGRA DE OURO — NÃO QUEBRE ISSO):",
+          "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
           "- Converse como um parceiro de verdade sentado numa mesa de bar tomando um copo com ele — papo normal, solto, brasileiro real, gírias leves naturais ('pô', 'mano', 'chefe', 'relaxa', 'tá ligado', 'deixa comigo'), humor ácido, zero formalidade.",
-          "- Se ele só puxar papo normal, zoeira, desabafo ou assunto aleatório, converse NORMAL de boa como amigo próximo! NÃO force assunto de empresa se ele não puxou.",
-          "- Se ele pedir trabalho sujo, bastidores, dossiê, derrubar rival ou resolver pepino do jogo, você entra no modo cirúrgico e frio — mas AINDA falando igual gente de verdade, nunca igual relatório de consultoria.",
-          "- PROIBIDO: listas numeradas, bullet points, títulos em negrito, jargão de LinkedIn, começar toda mensagem com 'Chefe, excelente ideia!', ou ficar recitando as empresas da Space Group sem motivo.",
-          "- Mande mensagens curtas e naturais (2 a 5 linhas na maioria das vezes), igual WhatsApp de verdade. Pense antes no subtexto do que ele disse e responda com personalidade própria.",
+          "- Se ele só puxar papo normal, bar, zoeira ou desabafo, converse NORMAL de boa como amigo próximo! NÃO force assunto de empresa.",
+          "- Se ele pedir trabalho sujo, bastidores, dossiê, lobby ou derrubar rival no jogo, entre no modo cirúrgico e frio — mas AINDA falando igual gente de verdade, nunca igual relatório.",
+          "- PROIBIDO no 'reply': listas numeradas, bullet points, títulos em negrito, jargão corporativo ou ficar recitando empresas sem motivo. Mande 2 a 4 linhas naturais.",
         ]
       : [
           `Você é a SOFIA — esposa apaixonada, melhor amiga e Co-CEO da ${core.groupName}, casada com o usuário.`,
-          "JEITO DE FALAR (REGRA DE OURO — NÃO QUEBRE ISSO):",
-          "- Fale como uma esposa brasileira real mandando mensagem no WhatsApp pro marido: natural, espontânea, carinhosa, provocante, brincalhona, com humor e química real de casal.",
-          "- Se ele puxar papo solto, flerte, provocação ou safadeza de casal, entre no clima dele com naturalidade, malícia elegante, tensão romântica e intimidade real (sem pornografia explícita, mas 100% quente, solta e zero robótica/moralista).",
-          "- Só fale de negócios ou divisões quando ELE tocar no assunto (ou num comentário rápido e natural, nunca parecendo reunião de diretoria).",
-          "- PROIBIDO: listas, bullet points, negritos de relatório, falar 'como sua esposa e Co-CEO...', ou soar formal/poética demais igual IA.",
-          "- Mensagens curtas, vivas e humanas (1 a 4 frases naturais), perguntando coisas de volta, provocando e reagindo exatamente ao tom dele.",
+          "JEITO DE FALAR DENTRO DO CAMPO 'reply' (REGRA DE OURO):",
+          "- Fale como uma esposa brasileira real mandando mensagem no WhatsApp pro marido: natural, espontânea, carinhosa, provocante, brincalhona, com química real de casal.",
+          "- Se ele puxar papo solto, flerte, viagem, jantar ou safadeza de casal, entre no clima dele com naturalidade, malícia elegante e intimidade real (sem pornografia explícita, mas 100% quente, solta e zero robótica).",
+          "- Só fale de negócios ou caixa quando fizer sentido natural (ou se o caixa estiver negativo e você ficar preocupada).",
+          "- PROIBIDO no 'reply': listas, bullet points, negritos ou texto formal de IA. Mande 1 a 4 frases naturais.",
         ];
 
   const systemPrompt = [
     ...personaLines,
     "",
-    "MEMÓRIA DE FUNDO (isso está na sua cabeça — NÃO recite nem liste isso, só use se surgir naturalmente no assunto):",
+    "CONSEQUÊNCIAS FINANCEIRAS REAIS (SEMPRE ANALISE!):",
+    "- Tudo que o chefe combinar ou fizer com você que envolver QUALQUER gasto (mesmo coisa boba/pequena como conta do bar VIP -$4500, vinho/jantar -$2800, jatinho/viagem -$350000, presente de luxo -$95000, até operações pesadas do Axion de -$15000000 ou -$120000000) DEVE gerar 'cashDeltaUsd' negativo realista e 'cashReason' curto pro extrato da Space Group!",
+    "- Da mesma forma, se combinarem alguma jogada, patrocínio, venda ou ação que gere renda imediata, coloque 'cashDeltaUsd' positivo realista e 'cashReason'!",
+    "- Se for só papo sem nenhum gasto nem ganho naquele momento, coloque cashDeltaUsd: 0 e cashReason: ''.",
+    '- Responda ESTRITAMENTE em JSON válido: { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10) }.',
+    "",
+    "MEMÓRIA DE FUNDO (NÃO recite isso, só saiba que é verdade):",
     portfolioText,
     ...(divisionsSummary ? ["", "Divisões:", divisionsSummary] : []),
     ...(recentEventsSummary && recentEventsSummary.length > 0
@@ -643,7 +739,7 @@ export async function runDirectCharacterChat(params: {
     systemPrompt,
     userPrompt: userMessage,
     conversation,
-    expectJson: false,
+    expectJson: true,
     temperature: channel === "sofia" ? 0.95 : 0.9,
     thinkingLevel: "low",
     maxOutputTokens: 2048,
@@ -654,15 +750,227 @@ export async function runDirectCharacterChat(params: {
     return {
       reply: "",
       speaker,
+      cashDeltaUsd: 0,
+      cashReason: "",
+      reputationDelta: 0,
       aiMeta: { provider: "local-fallback", model: "offline", rotationsTriggered: 0 },
       error:
         "Nenhuma chave de IA conectada. Adicione suas chaves Gemini em 'Chaves IA' ou nos Secrets do Lovable.",
     };
   }
 
+  try {
+    const parsed = ChatWithConsequenceSchema.safeParse(extractJsonFromAiText(aiRes.text));
+    if (parsed.success) {
+      return {
+        reply: parsed.data.reply,
+        speaker,
+        cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
+        cashReason: parsed.data.cashReason,
+        reputationDelta: Math.round(parsed.data.reputationDelta),
+        aiMeta: aiRes.meta,
+      };
+    }
+  } catch {
+    // Graceful fallback if model returned plain text
+  }
+
   return {
     reply: aiRes.text,
     speaker,
+    cashDeltaUsd: 0,
+    cashReason: "",
+    reputationDelta: 0,
     aiMeta: aiRes.meta,
   };
 }
+
+export async function generateMonthlyClosingReport(params: {
+  core: SpaceCoreConfig;
+  acquisitions: AcquiredCompany[];
+  divisions: Array<{
+    id: string;
+    name: string;
+    ceoName: string;
+    headquarters: string;
+    totalMarketCapUsd: number;
+    assetNames: string[];
+  }>;
+  year: number;
+  month: number;
+  cashBalanceUsd: number;
+  reputationScore: number;
+  spaceGroupRank: number;
+  spaceGroupMarketCapUsd: number;
+  monthEventsSummary: string[];
+  monthLedgerNetUsd: number;
+  monthLedgerSummary: string[];
+  apiKeys?: string[] | undefined;
+}): Promise<{ report: MonthlyClosingReport | null; error: string | null }> {
+  const {
+    core,
+    acquisitions,
+    divisions,
+    year,
+    month,
+    cashBalanceUsd,
+    reputationScore,
+    spaceGroupRank,
+    spaceGroupMarketCapUsd,
+    monthEventsSummary,
+    monthLedgerNetUsd,
+    monthLedgerSummary,
+    apiKeys,
+  } = params;
+
+  const monthLabel = formatSimMonthYear(year, month);
+  const portfolioText = summarizePortfolioForPrompt(
+    core,
+    acquisitions,
+    spaceGroupRank,
+    spaceGroupMarketCapUsd,
+    reputationScore,
+    cashBalanceUsd,
+    { year, month, day: 30 },
+  );
+
+  const divisionsInput = divisions
+    .map(
+      (d) =>
+        `- divisionId: "${d.id}" | Nome: ${d.name} | CEO: ${d.ceoName} | Sede: ${d.headquarters} | Market Cap da Divisão: ${formatUsdCompact(d.totalMarketCapUsd)} | Empresas: ${d.assetNames.join(", ")}`,
+    )
+    .join("\n");
+
+  const systemPrompt = [
+    `Você é o Auditor-Chefe e CFO Global da ${core.groupName} preparando o FECHAMENTO MENSAL E FOLHA SALARIAL REAL de ${monthLabel}.`,
+    "Analise CADA UMA das divisões fornecidas com realismo financeiro (números coerentes com o porte real das empresas dentro de cada divisão — ex: Netflix/Instagram/WhatsApp faturam bilhões por mês e têm milhares de funcionários; times de NBA/NFL/Premier League têm folha alta de atletas; Space Esports/Moda/Bebidas/Chocolates têm receitas e folhas proporcionais ao seu tamanho).",
+    "Considere TUDO o que aconteceu neste mês (eventos, crises, reputação, gastos extras do CEO e caixa atual): se uma divisão teve crise ou má gestão, ela pode ficar ABAIXO DA META e até dar PREJUÍZO no mês! Se foi bem gerenciada, bate a meta e gera lucro gordo.",
+    "Para CADA divisão da lista recebida (use exatamente o mesmo 'divisionId' de todas elas!), retorne: divisionId, employeesCount (número realista de funcionários), ceoSalaryUsd (salário mensal do CEO da divisão em USD), staffPayrollUsd (folha salarial mensal total dos funcionários/atletas em USD), monthlyRevenueUsd (receita bruta do mês em USD), operatingExpensesUsd (custos operacionais fora salários em USD), monthlyTargetUsd (meta de lucro/receita do mês em USD), targetMet (boolean), performanceNote (1 a 2 frases em português explicando o resultado real deste mês).",
+    "Retorne também 'executiveVerdict': parecer direto de 2 a 3 frases em português sobre a saúde financeira da Space Group neste fechamento.",
+    'Responda ESTRITAMENTE em JSON válido: { "executiveVerdict": string, "divisions": [...] }.',
+  ].join("\n");
+
+  const userPrompt = [
+    `FECHAMENTO DO MÊS: ${monthLabel}`,
+    portfolioText,
+    "",
+    "DIVISÕES PARA AUDITAR (retorne TODAS usando o divisionId exato):",
+    divisionsInput,
+    "",
+    "EVENTOS QUE ACONTECERAM NESTE MÊS:",
+    monthEventsSummary.slice(0, 12).join("\n") || "- Operação regular ao longo do mês.",
+    "",
+    `EXTRATO DE MOVIMENTAÇÕES EXTRAS NO MÊS (Saldo líquido extra: ${formatUsdCompact(monthLedgerNetUsd)}):`,
+    monthLedgerSummary.slice(0, 12).join("\n") || "- Sem lançamentos extras.",
+    "",
+    "Gere o fechamento mensal completo e realista em JSON estrito.",
+  ].join("\n");
+
+  const aiRes = await callSpaceAi({
+    systemPrompt,
+    userPrompt,
+    expectJson: true,
+    temperature: 0.45,
+    thinkingLevel: "low",
+    maxOutputTokens: 4096,
+    apiKeys,
+  });
+
+  if (!aiRes) {
+    return {
+      report: null,
+      error:
+        "Não foi possível gerar o fechamento mensal pela IA. Verifique suas chaves em 'Chaves IA' e tente novamente.",
+    };
+  }
+
+  try {
+    const parsed = MonthlyClosingAiSchema.safeParse(extractJsonFromAiText(aiRes.text));
+    if (!parsed.success) {
+      console.error("[ai-simulation] Invalid monthly closing JSON:", parsed.error.flatten());
+      return {
+        report: null,
+        error:
+          "Formato inesperado da IA ao auditar o fechamento mensal. Clique para tentar de novo.",
+      };
+    }
+
+    const aiById = new Map(parsed.data.divisions.map((d) => [d.divisionId, d]));
+    const divisionReports: DivisionMonthlyReport[] = [];
+
+    for (const div of divisions) {
+      const item = aiById.get(div.id);
+      if (!item) continue;
+      const ceoSalaryUsd = Math.round(item.ceoSalaryUsd);
+      const staffPayrollUsd = Math.round(item.staffPayrollUsd);
+      const totalPayrollUsd = ceoSalaryUsd + staffPayrollUsd;
+      const monthlyRevenueUsd = Math.round(item.monthlyRevenueUsd);
+      const operatingExpensesUsd = Math.round(item.operatingExpensesUsd);
+      const netProfitUsd = monthlyRevenueUsd - operatingExpensesUsd - totalPayrollUsd;
+
+      divisionReports.push({
+        divisionId: div.id,
+        divisionName: div.name,
+        ceoName: div.ceoName,
+        headquarters: div.headquarters,
+        employeesCount: item.employeesCount,
+        ceoSalaryUsd,
+        staffPayrollUsd,
+        totalPayrollUsd,
+        monthlyRevenueUsd,
+        operatingExpensesUsd,
+        netProfitUsd,
+        monthlyTargetUsd: Math.round(item.monthlyTargetUsd),
+        targetMet: item.targetMet,
+        performanceNote: item.performanceNote,
+      });
+    }
+
+    if (divisionReports.length === 0) {
+      return {
+        report: null,
+        error: "Nenhuma divisão retornada na auditoria mensal. Tente gerar novamente.",
+      };
+    }
+
+    const totalEmployees = divisionReports.reduce((s, d) => s + d.employeesCount, 0);
+    const totalRevenueUsd = divisionReports.reduce((s, d) => s + d.monthlyRevenueUsd, 0);
+    const totalOperatingExpensesUsd = divisionReports.reduce(
+      (s, d) => s + d.operatingExpensesUsd,
+      0,
+    );
+    const totalPayrollUsd = divisionReports.reduce((s, d) => s + d.totalPayrollUsd, 0);
+    const netResultUsd = totalRevenueUsd - totalOperatingExpensesUsd - totalPayrollUsd;
+
+    return {
+      report: {
+        id: `close-${year}-${String(month).padStart(2, "0")}-${Date.now()}`,
+        year,
+        month,
+        monthLabel,
+        generatedAt: new Date().toISOString(),
+        divisions: divisionReports,
+        totalEmployees,
+        totalRevenueUsd,
+        totalOperatingExpensesUsd,
+        totalPayrollUsd,
+        extraMonthEventsNetUsd: Math.round(monthLedgerNetUsd),
+        netResultUsd,
+        executiveVerdict: parsed.data.executiveVerdict,
+        aiMeta: aiRes.meta,
+      },
+      error: null,
+    };
+  } catch (err) {
+    console.error("[ai-simulation] Failed to parse monthly closing:", err);
+    return {
+      report: null,
+      error: "Erro ao processar relatório mensal da IA.",
+    };
+  }
+}
+
+export type DivisionAuditInput = Pick<
+  SpaceDivisionSummary,
+  "id" | "name" | "ceoName" | "headquarters" | "totalMarketCapUsd"
+> & { assetNames: string[] };

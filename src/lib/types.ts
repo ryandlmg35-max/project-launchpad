@@ -120,6 +120,8 @@ export interface CorporateEventOutcome {
   narrative: string;
   valuationDeltaPercent: number;
   reputationDelta: number;
+  cashDeltaUsd?: number | undefined;
+  cashReason?: string | undefined;
   resolvedAt: string;
   decisionTaken: string;
   aiMeta: AiExecutionMeta;
@@ -160,6 +162,8 @@ export interface BoardChatMessage {
   speaker: string;
   content: string;
   timestamp: string;
+  cashDeltaUsd?: number | undefined;
+  cashReason?: string | undefined;
   aiMeta?: AiExecutionMeta | undefined;
 }
 
@@ -192,6 +196,68 @@ export interface DivisionOverride {
   description?: string | undefined;
 }
 
+export interface SimCalendarDate {
+  year: number;
+  month: number; // 1..12
+  day: number; // 1..30
+}
+
+export type TransactionSource =
+  | "axion"
+  | "sofia"
+  | "boardroom"
+  | "world-event"
+  | "acquisition"
+  | "divestment"
+  | "monthly-closing";
+
+export interface FinancialTransaction {
+  id: string;
+  simDate: SimCalendarDate;
+  createdAt: string;
+  title: string;
+  category: string;
+  source: TransactionSource;
+  amountUsd: number; // positive = revenue/income, negative = expense/cost
+  balanceAfterUsd: number;
+  divisionOrAsset?: string | undefined;
+}
+
+export interface DivisionMonthlyReport {
+  divisionId: string;
+  divisionName: string;
+  ceoName: string;
+  headquarters: string;
+  employeesCount: number;
+  ceoSalaryUsd: number;
+  staffPayrollUsd: number;
+  totalPayrollUsd: number;
+  monthlyRevenueUsd: number;
+  operatingExpensesUsd: number;
+  netProfitUsd: number;
+  monthlyTargetUsd: number;
+  targetMet: boolean;
+  performanceNote: string;
+}
+
+export interface MonthlyClosingReport {
+  id: string;
+  year: number;
+  month: number;
+  monthLabel: string;
+  generatedAt: string;
+  divisions: DivisionMonthlyReport[];
+  totalEmployees: number;
+  totalRevenueUsd: number;
+  totalOperatingExpensesUsd: number;
+  totalPayrollUsd: number;
+  extraMonthEventsNetUsd: number;
+  netResultUsd: number;
+  executiveVerdict: string;
+  aiMeta: AiExecutionMeta;
+  paidAt?: string | undefined;
+}
+
 export interface EmpireState {
   version: number;
   core: SpaceCoreConfig;
@@ -205,6 +271,11 @@ export interface EmpireState {
   axionMessages: BoardChatMessage[];
   sofiaMessages: BoardChatMessage[];
   divisionOverrides: Record<string, DivisionOverride>;
+  calendar: SimCalendarDate;
+  cashBalanceUsd: number;
+  ledger: FinancialTransaction[];
+  pendingMonthlyClosing: MonthlyClosingReport | null;
+  closedMonths: MonthlyClosingReport[];
 }
 
 export interface RankingEntry {

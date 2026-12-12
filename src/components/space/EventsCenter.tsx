@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatPercent } from "@/lib/format";
+import { formatPercent, formatUsdCompact } from "@/lib/format";
 import type { CorporateEvent } from "@/lib/types";
 
 export type WorldClockSpeed = "paused" | "normal" | "fast";
@@ -379,6 +379,19 @@ export function EventsCenter({
                         Reputação {out.reputationDelta >= 0 ? "+" : ""}
                         {out.reputationDelta}
                       </Badge>
+                      {typeof out.cashDeltaUsd === "number" && out.cashDeltaUsd !== 0 && (
+                        <Badge
+                          variant="outline"
+                          className={`font-mono text-[10px] ${
+                            out.cashDeltaUsd > 0
+                              ? "border-emerald/40 bg-emerald/15 text-emerald"
+                              : "border-destructive/40 bg-destructive/15 text-destructive"
+                          }`}
+                        >
+                          Caixa {out.cashDeltaUsd > 0 ? "+" : ""}
+                          {formatUsdCompact(out.cashDeltaUsd)}
+                        </Badge>
+                      )}
                       <span className="font-mono text-[10px] text-muted-foreground">
                         {ev.affectedAsset}
                       </span>

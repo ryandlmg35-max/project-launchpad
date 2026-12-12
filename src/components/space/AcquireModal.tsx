@@ -37,6 +37,7 @@ import type {
   GlobalCompany,
   NegotiationMessage,
   NegotiationTurnResult,
+  SimCalendarDate,
   SpaceCoreConfig,
 } from "@/lib/types";
 
@@ -52,6 +53,8 @@ interface AcquireModalProps {
   spaceGroupRank: number;
   spaceGroupMarketCapUsd: number;
   reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
   eventImpactPercent: number;
   divisionsSummary: string;
   apiKeys: string[];
@@ -92,6 +95,8 @@ export function AcquireModal({
   spaceGroupRank,
   spaceGroupMarketCapUsd,
   reputationScore,
+  cashBalanceUsd,
+  simDate,
   eventImpactPercent,
   divisionsSummary,
   apiKeys,
@@ -182,6 +187,8 @@ export function AcquireModal({
           spaceGroupRank,
           spaceGroupMarketCapUsd,
           reputationScore,
+          cashBalanceUsd,
+          simDate,
           offerValuationUsd: effectiveMarketCapUsd,
           offerPercent: stakePercent,
           userMessage: vars.pitch,

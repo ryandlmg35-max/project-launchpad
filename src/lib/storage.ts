@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { AcquiredCompany, EmpireState, SpaceCoreConfig } from "./types";
 
-const STORAGE_KEY = "space-group-empire-state-v5";
+const STORAGE_KEY = "space-group-empire-state-v6";
+export const INITIAL_TREASURY_CASH_USD = 18_500_000_000;
 
 export const DEFAULT_SPACE_CORE: SpaceCoreConfig = {
   name: "Space",
@@ -257,7 +258,7 @@ export function createInitialEmpireState(): EmpireState {
     initialAcqs.reduce((acc, item) => acc + item.marketCapUsd * (item.ownershipPercent / 100), 0);
 
   return {
-    version: 5,
+    version: 6,
     core: { ...DEFAULT_SPACE_CORE },
     acquisitions: initialAcqs,
     lastValuation: null,
@@ -268,6 +269,11 @@ export function createInitialEmpireState(): EmpireState {
     boardMessages: [],
     axionMessages: [],
     sofiaMessages: [],
+    calendar: { year: 2027, month: 1, day: 1 },
+    cashBalanceUsd: INITIAL_TREASURY_CASH_USD,
+    ledger: [],
+    pendingMonthlyClosing: null,
+    closedMonths: [],
     history: [
       {
         timestamp: now,
@@ -318,6 +324,17 @@ const EmpireStateSchema = z.object({
       }),
     )
     .default({}),
+  calendar: z
+    .object({
+      year: z.number().int().min(2020).max(2200),
+      month: z.number().int().min(1).max(12),
+      day: z.number().int().min(1).max(30),
+    })
+    .default({ year: 2027, month: 1, day: 1 }),
+  cashBalanceUsd: z.number().finite().default(INITIAL_TREASURY_CASH_USD),
+  ledger: z.array(z.any()).default([]),
+  pendingMonthlyClosing: z.any().nullable().default(null),
+  closedMonths: z.array(z.any()).default([]),
 });
 
 export function loadEmpireState(): EmpireState {

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerAiAvailability, probeAiKeyPool } from "./ai-provider.server";
 import {
+  generateMonthlyClosingReport,
   resolveCorporateEvent,
   runAutonomousWorldPulse,
   runBoardroomChat,
@@ -11,6 +12,12 @@ import {
 import { AcquiredCompanySchema, SpaceCoreSchema } from "./valuation.functions";
 
 const ApiKeysSchema = z.array(z.string().min(10).max(200)).max(12).optional();
+
+const SimDateSchema = z.object({
+  year: z.number().int().min(2020).max(2200),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(30),
+});
 
 const GlobalCompanySchema = z.object({
   id: z.string().min(1),
@@ -70,6 +77,8 @@ export const negotiateAcquisition = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite().optional(),
+        simDate: SimDateSchema.optional(),
         offerValuationUsd: z.number().finite().positive(),
         offerPercent: z.number().finite().min(1).max(100),
         userMessage: z.string().trim().min(1).max(1200),
@@ -104,6 +113,8 @@ export const triggerWorldPulse = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
         divisionsSummary: z.string().max(2500).optional(),
         recentEventsSummary: z.array(z.string()).max(20),
         recentChatsSummary: z.string().max(2500).default(""),
@@ -127,6 +138,8 @@ export const resolveEventDecision = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
         divisionsSummary: z.string().max(2500).optional(),
         apiKeys: ApiKeysSchema,
       })
@@ -145,6 +158,8 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
         activeEvents: z.array(CorporateEventSchema).max(15),
         recentEventsSummary: z.array(z.string()).max(15).optional(),
         history: z
@@ -178,6 +193,8 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
         spaceGroupRank: z.number().int().min(1),
         spaceGroupMarketCapUsd: z.number().finite().min(0),
         reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
         activeEvents: z.array(CorporateEventSchema).max(15),
         recentEventsSummary: z.array(z.string()).max(15).optional(),
         history: z
@@ -199,6 +216,42 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     return runDirectCharacterChat(data);
+  });
+
+export const generateMonthlyClosing = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        core: SpaceCoreSchema,
+        acquisitions: z.array(AcquiredCompanySchema).max(200),
+        divisions: z
+          .array(
+            z.object({
+              id: z.string(),
+              name: z.string(),
+              ceoName: z.string(),
+              headquarters: z.string(),
+              totalMarketCapUsd: z.number().finite().min(0),
+              assetNames: z.array(z.string()),
+            }),
+          )
+          .min(1)
+          .max(20),
+        year: z.number().int().min(2020).max(2200),
+        month: z.number().int().min(1).max(12),
+        cashBalanceUsd: z.number().finite(),
+        reputationScore: z.number().finite().min(0).max(100),
+        spaceGroupRank: z.number().int().min(1),
+        spaceGroupMarketCapUsd: z.number().finite().min(0),
+        monthEventsSummary: z.array(z.string()).max(30),
+        monthLedgerNetUsd: z.number().finite(),
+        monthLedgerSummary: z.array(z.string()).max(30),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return generateMonthlyClosingReport(data);
   });
 
 export const testAiKeyPool = createServerFn({ method: "POST" })

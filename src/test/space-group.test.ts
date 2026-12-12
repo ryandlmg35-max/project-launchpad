@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { maskApiKey, parseApiKeysInput } from "@/lib/ai-keys";
+import { advanceSimDay, formatSimDate, startNextSimMonth } from "@/lib/calendar";
 import { parseCompaniesMarketCapCsv, parseCsvRow } from "@/lib/csv";
 import { buildSpaceDivisions, classifyCompanyDivision } from "@/lib/divisions";
 import { formatRank, formatUsdCompact } from "@/lib/format";
@@ -208,5 +209,18 @@ describe("Space Group initial empire, pure SOTP valuation, and divisions", () =>
     expect(formatUsdCompact(4_921_323_159_552)).toBe("$4.92 T");
     expect(formatUsdCompact(25_000_000_000)).toBe("$25.00 B");
     expect(formatRank(1)).toBe("#1");
+  });
+
+  it("advances living calendar days, triggers month-end at day 30, and rolls into next year", () => {
+    const step1 = advanceSimDay({ year: 2027, month: 1, day: 29 });
+    expect(step1.nextDate).toEqual({ year: 2027, month: 1, day: 30 });
+    expect(step1.reachedMonthEnd).toBe(true);
+    expect(formatSimDate(step1.nextDate)).toBe("30 Jan 2027");
+
+    expect(startNextSimMonth({ year: 2027, month: 12, day: 30 })).toEqual({
+      year: 2028,
+      month: 1,
+      day: 1,
+    });
   });
 });
