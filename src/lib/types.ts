@@ -1,5 +1,11 @@
 export type MarketDataSource =
-  "companiesmarketcap-live" | "yahoo-finance" | "firecrawl-ai" | "manual" | "fallback-snapshot";
+  | "companiesmarketcap-live"
+  | "yahoo-finance"
+  | "firecrawl-ai"
+  | "forbes-verified"
+  | "proprietary-brand"
+  | "manual"
+  | "fallback-snapshot";
 
 export interface GlobalCompany {
   id: string;
@@ -39,6 +45,9 @@ export interface AcquiredCompany {
   acquiredAt: string;
   paidValuationUsd: number;
   isPrivate?: boolean | undefined;
+  isProprietaryBrand?: boolean | undefined;
+  category?: "public" | "division" | "sports" | "media" | "own-brand" | undefined;
+  notes?: string | undefined;
   source: MarketDataSource;
   sourceUrl?: string | undefined;
   originalGlobalRank: number | null;
@@ -58,9 +67,18 @@ export interface RecommendedTarget {
   expectedSynergy: string;
 }
 
+export interface AiExecutionMeta {
+  provider: "gemini-pool" | "lovable-ai" | "local-fallback";
+  model: string;
+  keySlotUsed?: string | undefined;
+  rotationsTriggered: number;
+  note?: string | undefined;
+}
+
 export interface AIValuationReport {
-  engine: "lovable-ai" | "quantitative-engine";
+  engine: "gemini-ai" | "lovable-ai" | "quantitative-engine";
   modelLabel: string;
+  keySlotUsed?: string | undefined;
   generatedAt: string;
   spaceCoreValueUsd: number;
   acquiredStakesValueUsd: number;
@@ -68,6 +86,7 @@ export interface AIValuationReport {
   controlPremiumUsd: number;
   synergyPremiumPercent: number;
   synergyPremiumUsd: number;
+  eventImpactPercent: number;
   aiMarketCapUsd: number;
   monopolyIndex: number;
   creditRating: string;
@@ -87,12 +106,79 @@ export interface ValuationHistoryPoint {
   companyCount: number;
 }
 
+export type CorporateEventSeverity = "critico" | "alto" | "oportunidade" | "regulatorio";
+
+export interface CorporateEventOption {
+  id: string;
+  label: string;
+  riskLevel: "baixo" | "medio" | "alto";
+  hint: string;
+}
+
+export interface CorporateEventOutcome {
+  headline: string;
+  narrative: string;
+  valuationDeltaPercent: number;
+  reputationDelta: number;
+  resolvedAt: string;
+  decisionTaken: string;
+  aiMeta: AiExecutionMeta;
+}
+
+export interface CorporateEvent {
+  id: string;
+  title: string;
+  severity: CorporateEventSeverity;
+  affectedAsset: string;
+  category: string;
+  briefing: string;
+  createdAt: string;
+  options: CorporateEventOption[];
+  status: "active" | "resolved";
+  outcome?: CorporateEventOutcome | undefined;
+}
+
+export interface BoardChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  speaker: string;
+  content: string;
+  timestamp: string;
+  aiMeta?: AiExecutionMeta | undefined;
+}
+
+export interface NegotiationMessage {
+  id: string;
+  role: "user" | "counterparty" | "system";
+  speaker: string;
+  content: string;
+  timestamp: string;
+  offerValuationUsd?: number | undefined;
+  offerPercent?: number | undefined;
+}
+
+export interface NegotiationTurnResult {
+  reply: string;
+  counterpartyName: string;
+  mood: "receptivo" | "cauteloso" | "duro" | "hostil" | "acordo_fechado";
+  dealProgress: number;
+  counterValuationUsd: number;
+  counterPercent: number;
+  dealApproved: boolean;
+  keyObjection: string;
+  aiMeta: AiExecutionMeta;
+}
+
 export interface EmpireState {
   version: number;
   core: SpaceCoreConfig;
   acquisitions: AcquiredCompany[];
   lastValuation: AIValuationReport | null;
   history: ValuationHistoryPoint[];
+  reputationScore: number;
+  eventImpactPercent: number;
+  events: CorporateEvent[];
+  boardMessages: BoardChatMessage[];
 }
 
 export interface RankingEntry {

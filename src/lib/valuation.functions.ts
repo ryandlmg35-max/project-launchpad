@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { runAiGroupValuation } from "./valuation.server";
 
-const SpaceCoreSchema = z.object({
+export const SpaceCoreSchema = z.object({
   name: z.string().min(1).max(80),
   groupName: z.string().min(1).max(80),
   tagline: z.string().max(240),
@@ -12,7 +12,7 @@ const SpaceCoreSchema = z.object({
   annualRevenueUsd: z.number().finite().min(0).max(50e12),
 });
 
-const AcquiredCompanySchema = z.object({
+export const AcquiredCompanySchema = z.object({
   id: z.string().min(1).max(120),
   name: z.string().min(1).max(160),
   symbol: z.string().max(30),
@@ -24,10 +24,15 @@ const AcquiredCompanySchema = z.object({
   acquiredAt: z.string(),
   paidValuationUsd: z.number().finite().min(0),
   isPrivate: z.boolean().optional(),
+  isProprietaryBrand: z.boolean().optional(),
+  category: z.enum(["public", "division", "sports", "media", "own-brand"]).optional(),
+  notes: z.string().max(300).optional(),
   source: z.enum([
     "companiesmarketcap-live",
     "yahoo-finance",
     "firecrawl-ai",
+    "forbes-verified",
+    "proprietary-brand",
     "manual",
     "fallback-snapshot",
   ]),
@@ -42,6 +47,8 @@ export const evaluateSpaceGroup = createServerFn({ method: "POST" })
         core: SpaceCoreSchema,
         acquisitions: z.array(AcquiredCompanySchema).max(200),
         totalTop100MarketCapUsd: z.number().finite().positive().default(65e12),
+        eventImpactPercent: z.number().finite().min(-35).max(35).default(0),
+        apiKeys: z.array(z.string().min(10).max(200)).max(12).optional(),
       })
       .parse(d),
   )

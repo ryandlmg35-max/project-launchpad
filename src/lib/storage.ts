@@ -1,27 +1,314 @@
 import { z } from "zod";
-import type { EmpireState, SpaceCoreConfig } from "./types";
+import type { AcquiredCompany, CorporateEvent, EmpireState, SpaceCoreConfig } from "./types";
 
-const STORAGE_KEY = "space-group-empire-state-v1";
+const STORAGE_KEY = "space-group-empire-state-v2";
 
 export const DEFAULT_SPACE_CORE: SpaceCoreConfig = {
   name: "Space",
   groupName: "Space Group",
   tagline:
-    "De empresa de tecnologia espacial a conglomerado monopolista global via M&A estratégico.",
+    "Holding global nascida da Space, unindo streaming, cinema, redes sociais, esportes de elite e marcas próprias de consumo em um monopólio em expansão.",
   sector: "Aeroespacial & Defesa",
   headquarters: "Brazil",
-  // Configurável pelo usuário diretamente no painel "Empresa-Mãe Space"
   baseValuationUsd: 25_000_000_000,
-  annualRevenueUsd: 4_800_000_000,
+  annualRevenueUsd: 5_200_000_000,
 };
+
+/**
+ * Portfólio inicial oficial da Space Group conforme definido pelo fundador:
+ * - Netflix (CompaniesMarketCap live 2026-12-12: $254.14B, atualizável ao vivo via API)
+ * - Dallas Cowboys ($17.0B), Golden State Warriors ($13.5B), Arsenal FC ($5.4B) — Forbes 2026
+ * - Marvel Studios ($54B), Instagram ($250B), WhatsApp ($85B), Blumhouse ($300M) — estimativas standalone editáveis
+ * - Canal Space, SBT Games, Space Wear, Space Drinks, Space Chocolates — divisões/marcas próprias editáveis
+ */
+export function createInitialAcquisitions(nowIso: string): AcquiredCompany[] {
+  return [
+    {
+      id: "nflx",
+      name: "Netflix",
+      symbol: "NFLX",
+      country: "United States",
+      sector: "Entretenimento & Cinema",
+      marketCapUsd: 254_140_514_304,
+      priceUsd: 61.89,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 254_140_514_304,
+      category: "public",
+      notes: "Plataforma global de streaming — cotação atualizável ao vivo via API.",
+      source: "companiesmarketcap-live",
+      originalGlobalRank: 59,
+    },
+    {
+      id: "instagram-div",
+      name: "Instagram",
+      symbol: "INSTA",
+      country: "United States",
+      sector: "Redes Sociais & Tecnologia",
+      marketCapUsd: 250_000_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 250_000_000_000,
+      isPrivate: true,
+      category: "division",
+      notes: "Estimativa standalone de divisão privada (editável).",
+      source: "manual",
+      originalGlobalRank: null,
+    },
+    {
+      id: "whatsapp-div",
+      name: "WhatsApp",
+      symbol: "WAPP",
+      country: "United States",
+      sector: "Redes Sociais & Tecnologia",
+      marketCapUsd: 85_000_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 85_000_000_000,
+      isPrivate: true,
+      category: "division",
+      notes: "Estimativa standalone de divisão privada (editável).",
+      source: "manual",
+      originalGlobalRank: null,
+    },
+    {
+      id: "marvel-studios",
+      name: "Marvel Studios",
+      symbol: "MARVEL",
+      country: "United States",
+      sector: "Entretenimento & Cinema",
+      marketCapUsd: 54_000_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 54_000_000_000,
+      isPrivate: true,
+      category: "division",
+      notes: "Estúdio e catálogo MCU — estimativa standalone (editável).",
+      source: "manual",
+      originalGlobalRank: null,
+    },
+    {
+      id: "dallas-cowboys",
+      name: "Dallas Cowboys (NFL)",
+      symbol: "DAL-NFL",
+      country: "United States",
+      sector: "Esportes & Entretenimento",
+      marketCapUsd: 17_000_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 17_000_000_000,
+      isPrivate: true,
+      category: "sports",
+      notes: "Franquia esportiva #1 mais valiosa do mundo (Forbes 2026: US$ 17B).",
+      source: "forbes-verified",
+      originalGlobalRank: null,
+    },
+    {
+      id: "golden-state-warriors",
+      name: "Golden State Warriors (NBA)",
+      symbol: "GSW-NBA",
+      country: "United States",
+      sector: "Esportes & Entretenimento",
+      marketCapUsd: 13_500_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 13_500_000_000,
+      isPrivate: true,
+      category: "sports",
+      notes: "Franquia #1 mais valiosa da NBA (Forbes 2026: US$ 13,5B).",
+      source: "forbes-verified",
+      originalGlobalRank: null,
+    },
+    {
+      id: "arsenal-fc",
+      name: "Arsenal FC (Futebol)",
+      symbol: "ARS-FC",
+      country: "United Kingdom",
+      sector: "Esportes & Entretenimento",
+      marketCapUsd: 5_400_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 5_400_000_000,
+      isPrivate: true,
+      category: "sports",
+      notes: "Clube da Premier League avaliado pela Forbes (Maio 2026: US$ 5,4B).",
+      source: "forbes-verified",
+      originalGlobalRank: null,
+    },
+    {
+      id: "space-drinks",
+      name: "Space Drinks (Bebidas Próprias)",
+      symbol: "SPDRK",
+      country: "Brazil",
+      sector: "Consumo, Luxo & Mídia",
+      marketCapUsd: 1_200_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 1_200_000_000,
+      isPrivate: true,
+      isProprietaryBrand: true,
+      category: "own-brand",
+      notes: "Linha proprietária de bebidas energéticas e premium da Space Group.",
+      source: "proprietary-brand",
+      originalGlobalRank: null,
+    },
+    {
+      id: "space-wear",
+      name: "Space Wear (Marca de Roupas)",
+      symbol: "SPWEAR",
+      country: "Brazil",
+      sector: "Consumo, Luxo & Mídia",
+      marketCapUsd: 850_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 850_000_000,
+      isPrivate: true,
+      isProprietaryBrand: true,
+      category: "own-brand",
+      notes: "Marca própria de streetwear e uniformes lifestyle ligada aos times da Space Group.",
+      source: "proprietary-brand",
+      originalGlobalRank: null,
+    },
+    {
+      id: "space-chocolates",
+      name: "Space Chocolates (Marca Própria)",
+      symbol: "SPCHOC",
+      country: "Brazil",
+      sector: "Consumo, Luxo & Mídia",
+      marketCapUsd: 650_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 650_000_000,
+      isPrivate: true,
+      isProprietaryBrand: true,
+      category: "own-brand",
+      notes: "Marca própria de chocolates e confeitaria global da Space Group.",
+      source: "proprietary-brand",
+      originalGlobalRank: null,
+    },
+    {
+      id: "canal-space",
+      name: "Canal Space",
+      symbol: "SPACE-TV",
+      country: "Brazil",
+      sector: "Entretenimento & Cinema",
+      marketCapUsd: 450_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 450_000_000,
+      isPrivate: true,
+      category: "media",
+      notes: "Canal de televisão, esportes ao vivo e transmissão própria.",
+      source: "proprietary-brand",
+      originalGlobalRank: null,
+    },
+    {
+      id: "blumhouse",
+      name: "Blumhouse Productions",
+      symbol: "BLUM",
+      country: "United States",
+      sector: "Entretenimento & Cinema",
+      marketCapUsd: 300_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 300_000_000,
+      isPrivate: true,
+      category: "division",
+      notes: "Estúdio líder em cinema de terror/suspense de alto ROI (bilheteria > US$ 9B).",
+      source: "manual",
+      originalGlobalRank: null,
+    },
+    {
+      id: "sbt-games",
+      name: "SBT Games",
+      symbol: "SBTG",
+      country: "Brazil",
+      sector: "Entretenimento & Cinema",
+      marketCapUsd: 120_000_000,
+      priceUsd: null,
+      ownershipPercent: 100,
+      acquiredAt: nowIso,
+      paidValuationUsd: 120_000_000,
+      isPrivate: true,
+      category: "media",
+      notes: "Hub brasileiro de games, esports e criadores integrado ao ecossistema Space.",
+      source: "proprietary-brand",
+      originalGlobalRank: null,
+    },
+  ];
+}
+
+function createInitialEvent(nowIso: string): CorporateEvent {
+  return {
+    id: "evt-antitrust-launch",
+    title:
+      "Ofensiva Antitruste: FTC e União Europeia investigam integração Netflix + Instagram + WhatsApp",
+    severity: "regulatorio",
+    affectedAsset: "Instagram & WhatsApp",
+    category: "Antitruste Global",
+    briefing:
+      "Reguladores em Washington e Bruxelas abriram inquérito formal após a Space Group anunciar distribuição nativa de estreias da Marvel, Netflix e jogos do Arsenal, Warriors e Cowboys direto no WhatsApp e Instagram, além de exclusividade comercial da Space Drinks nos estádios. O mercado aguarda sua resposta como CEO hoje.",
+    createdAt: nowIso,
+    status: "active",
+    options: [
+      {
+        id: "opt-1",
+        label: "Dobrar a aposta: lançar o 'Space Prime Pass' global com lobby pesado",
+        riskLevel: "alto",
+        hint: "Alto risco regulatório, mas pode disparar o valuation se o mercado precificar domínio absoluto.",
+      },
+      {
+        id: "opt-2",
+        label: "Acordo estratégico: abrir 15% do inventário de mídia para concorrentes",
+        riskLevel: "baixo",
+        hint: "Reduz risco de multa bilionária e estabiliza a reputação institucional.",
+      },
+      {
+        id: "opt-3",
+        label: "Usar influência esportiva e cultural para virar a opinião pública a favor",
+        riskLevel: "medio",
+        hint: "Campanha coordenada com Warriors, Cowboys, Arsenal, SBT Games e Canal Space.",
+      },
+    ],
+  };
+}
 
 export function createInitialEmpireState(): EmpireState {
   const now = new Date().toISOString();
+  const initialAcqs = createInitialAcquisitions(now);
+  const sumParts =
+    DEFAULT_SPACE_CORE.baseValuationUsd +
+    initialAcqs.reduce((acc, item) => acc + item.marketCapUsd * (item.ownershipPercent / 100), 0);
+
   return {
-    version: 1,
+    version: 2,
     core: { ...DEFAULT_SPACE_CORE },
-    acquisitions: [],
+    acquisitions: initialAcqs,
     lastValuation: null,
+    reputationScore: 84,
+    eventImpactPercent: 0,
+    events: [createInitialEvent(now)],
+    boardMessages: [
+      {
+        id: "msg-welcome",
+        role: "assistant",
+        speaker: "Conselho Executivo — Space Group",
+        content:
+          "Bem-vindo à sala de comando da Space Group, CEO. Já consolidamos suas 13 empresas e marcas próprias (Netflix, Instagram, WhatsApp, Marvel, Blumhouse, Canal Space, SBT Games, Golden State Warriors, Dallas Cowboys, Arsenal FC, Space Wear, Space Drinks e Space Chocolates). Temos um desafio antitruste ativo na aba Crises & Eventos e o mercado global aberto para novas negociações de M&A. Qual é sua próxima jogada?",
+        timestamp: now,
+      },
+    ],
     history: [
       {
         timestamp: now,
@@ -30,57 +317,35 @@ export function createInitialEmpireState(): EmpireState {
         sumOfPartsUsd: DEFAULT_SPACE_CORE.baseValuationUsd,
         companyCount: 1,
       },
+      {
+        timestamp: now,
+        label: "Space Group (13 ativos)",
+        marketCapUsd: Math.round(sumParts * 1.24),
+        sumOfPartsUsd: Math.round(sumParts),
+        companyCount: initialAcqs.length + 1,
+      },
     ],
   };
 }
 
 const EmpireStateSchema = z.object({
-  version: z.number().int().default(1),
+  version: z.number().int().default(2),
   core: z.object({
     name: z.string().min(1).max(80),
     groupName: z.string().min(1).max(80),
-    tagline: z.string().max(240),
+    tagline: z.string().max(320),
     sector: z.string().min(1).max(80),
     headquarters: z.string().min(1).max(80),
     baseValuationUsd: z.number().finite().min(0),
     annualRevenueUsd: z.number().finite().min(0),
   }),
-  acquisitions: z.array(
-    z.object({
-      id: z.string().min(1),
-      name: z.string().min(1),
-      symbol: z.string(),
-      country: z.string(),
-      sector: z.string(),
-      marketCapUsd: z.number().finite().min(0),
-      priceUsd: z.number().finite().nullable(),
-      ownershipPercent: z.number().finite().min(1).max(100),
-      acquiredAt: z.string(),
-      paidValuationUsd: z.number().finite().min(0),
-      isPrivate: z.boolean().optional(),
-      source: z.enum([
-        "companiesmarketcap-live",
-        "yahoo-finance",
-        "firecrawl-ai",
-        "manual",
-        "fallback-snapshot",
-      ]),
-      sourceUrl: z.string().optional(),
-      originalGlobalRank: z.number().int().nullable(),
-    }),
-  ),
+  acquisitions: z.array(z.any()),
   lastValuation: z.any().nullable().default(null),
-  history: z
-    .array(
-      z.object({
-        timestamp: z.string(),
-        label: z.string(),
-        marketCapUsd: z.number().finite().min(0),
-        sumOfPartsUsd: z.number().finite().min(0),
-        companyCount: z.number().int().min(1),
-      }),
-    )
-    .default([]),
+  history: z.array(z.any()).default([]),
+  reputationScore: z.number().finite().min(0).max(100).default(84),
+  eventImpactPercent: z.number().finite().min(-35).max(35).default(0),
+  events: z.array(z.any()).default([]),
+  boardMessages: z.array(z.any()).default([]),
 });
 
 export function loadEmpireState(): EmpireState {

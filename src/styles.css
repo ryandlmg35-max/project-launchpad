@@ -67,8 +67,8 @@
   --card-foreground: oklch(0.965 0.008 245);
   --popover: oklch(0.16 0.022 258);
   --popover-foreground: oklch(0.965 0.008 245);
-  --primary: oklch(0.76 0.155 196);
-  --primary-foreground: oklch(0.13 0.025 258);
+  --primary: oklch(0.66 0.19 252);
+  --primary-foreground: oklch(0.985 0.005 245);
   --secondary: oklch(0.21 0.025 258);
   --secondary-foreground: oklch(0.94 0.01 245);
   --muted: oklch(0.195 0.02 258);
@@ -105,8 +105,8 @@
   --card-foreground: oklch(0.965 0.008 245);
   --popover: oklch(0.16 0.022 258);
   --popover-foreground: oklch(0.965 0.008 245);
-  --primary: oklch(0.76 0.155 196);
-  --primary-foreground: oklch(0.13 0.025 258);
+  --primary: oklch(0.66 0.19 252);
+  --primary-foreground: oklch(0.985 0.005 245);
   --secondary: oklch(0.21 0.025 258);
   --secondary-foreground: oklch(0.94 0.01 245);
   --muted: oklch(0.195 0.02 258);

@@ -326,6 +326,22 @@ export function EmpirePortfolio({
                         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-primary">
                           {item.symbol}
                         </span>
+                        {item.isProprietaryBrand && (
+                          <Badge
+                            variant="outline"
+                            className="border-gold/40 bg-gold/10 font-mono text-[10px] text-gold"
+                          >
+                            MARCA PRÓPRIA
+                          </Badge>
+                        )}
+                        {item.category === "sports" && (
+                          <Badge
+                            variant="outline"
+                            className="border-primary/40 bg-primary/10 font-mono text-[10px] text-primary"
+                          >
+                            ESPORTES
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {item.sector} • {translateCountry(item.country)}
@@ -333,6 +349,11 @@ export function EmpirePortfolio({
                           ? ` • Rank ${formatRank(item.originalGlobalRank)}`
                           : ""}
                       </p>
+                      {item.notes && (
+                        <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground/80">
+                          {item.notes}
+                        </p>
+                      )}
                     </div>
                     <Badge
                       variant="outline"

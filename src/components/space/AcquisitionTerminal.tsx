@@ -37,6 +37,7 @@ interface AcquisitionTerminalProps {
   initialTopCompanies: GlobalCompany[];
   totalCatalogCompanies: number;
   acquisitions: AcquiredCompany[];
+  apiKeys: string[];
   onSelectCompanyToBuy: (company: GlobalCompany) => void;
 }
 
@@ -69,6 +70,7 @@ export function AcquisitionTerminal({
   initialTopCompanies,
   totalCatalogCompanies,
   acquisitions,
+  apiKeys,
   onSelectCompanyToBuy,
 }: AcquisitionTerminalProps) {
   const [query, setQuery] = useState("");
@@ -102,7 +104,10 @@ export function AcquisitionTerminal({
   });
 
   const deepMutation = useMutation({
-    mutationFn: (q: string) => runDeepLookup({ data: { query: q } }),
+    mutationFn: (q: string) =>
+      runDeepLookup({
+        data: { query: q, apiKeys: apiKeys.length > 0 ? apiKeys : undefined },
+      }),
   });
 
   useEffect(() => {

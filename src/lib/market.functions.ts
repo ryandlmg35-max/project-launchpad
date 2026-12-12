@@ -41,11 +41,12 @@ export const deepLookupCompany = createServerFn({ method: "POST" })
     z
       .object({
         query: z.string().trim().min(2).max(160),
+        apiKeys: z.array(z.string().min(10).max(200)).max(12).optional(),
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    return deepDiscoverCompany(data.query);
+    return deepDiscoverCompany(data.query, data.apiKeys);
   });
 
 export const refreshPortfolioQuotes = createServerFn({ method: "POST" })

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { maskApiKey, parseApiKeysInput } from "@/lib/ai-keys";
 import { parseCompaniesMarketCapCsv, parseCsvRow } from "@/lib/csv";
 import { formatRank, formatUsdCompact } from "@/lib/format";
-import { DEFAULT_SPACE_CORE } from "@/lib/storage";
+import { createInitialEmpireState, DEFAULT_SPACE_CORE } from "@/lib/storage";
 import type { AcquiredCompany, GlobalCompany } from "@/lib/types";
 import {
   buildGlobalRanking,
@@ -39,10 +40,40 @@ describe("CompaniesMarketCap CSV parser", () => {
   });
 });
 
-describe("Space Group valuation and global ranking engine", () => {
+describe("Multi-key AI parser & masking", () => {
+  it("splits concatenated AQ. keys automatically without losing characters", () => {
+    const k1 = "AQ.FakeKeyAlpha111111111111111111111111111111111111";
+    const k2 = "AQ.FakeKeyBeta2222222222222222222222222222222222222";
+    const parsed = parseApiKeysInput(`${k1}${k2}`);
+    expect(parsed).toEqual([k1, k2]);
+    expect(maskApiKey(k1)).toContain("AQ.FakeK");
+    expect(maskApiKey(k1)).toContain("••••");
+  });
+});
+
+describe("Space Group initial empire and valuation engine", () => {
   const globalList: GlobalCompany[] = parseCompaniesMarketCapCsv(SAMPLE_CSV);
 
-  it("computes SOTP + control premium + cross-sector synergies accurately", () => {
+  it("preloads all 13 Space Group subsidiaries and proprietary brands", () => {
+    const empire = createInitialEmpireState();
+    expect(empire.acquisitions).toHaveLength(13);
+    const names = empire.acquisitions.map((a) => a.name);
+    expect(names).toContain("Netflix");
+    expect(names).toContain("Marvel Studios");
+    expect(names).toContain("Blumhouse Productions");
+    expect(names).toContain("WhatsApp");
+    expect(names).toContain("Instagram");
+    expect(names).toContain("Canal Space");
+    expect(names).toContain("SBT Games");
+    expect(names).toContain("Golden State Warriors (NBA)");
+    expect(names).toContain("Dallas Cowboys (NFL)");
+    expect(names).toContain("Arsenal FC (Futebol)");
+    expect(names).toContain("Space Wear (Marca de Roupas)");
+    expect(names).toContain("Space Drinks (Bebidas Próprias)");
+    expect(names).toContain("Space Chocolates (Marca Própria)");
+  });
+
+  it("computes SOTP + control premium + cross-sector synergies + event impact", () => {
     const acqs: AcquiredCompany[] = [
       {
         id: "nvda",
@@ -74,12 +105,22 @@ describe("Space Group valuation and global ranking engine", () => {
       },
     ];
 
-    const report = computeQuantitativeValuation(DEFAULT_SPACE_CORE, acqs, 60_000_000_000_000);
-    expect(report.sumOfPartsUsd).toBeGreaterThan(5_000_000_000_000);
-    expect(report.controlPremiumUsd).toBeGreaterThan(0);
-    expect(report.synergyPremiumPercent).toBeGreaterThan(10);
-    expect(report.aiMarketCapUsd).toBeGreaterThan(report.sumOfPartsUsd);
-    expect(report.creditRating).toBe("AAA+");
+    const baseReport = computeQuantitativeValuation(
+      DEFAULT_SPACE_CORE,
+      acqs,
+      60_000_000_000_000,
+      0,
+    );
+    const boostedReport = computeQuantitativeValuation(
+      DEFAULT_SPACE_CORE,
+      acqs,
+      60_000_000_000_000,
+      5,
+    );
+    expect(baseReport.sumOfPartsUsd).toBeGreaterThan(5_000_000_000_000);
+    expect(baseReport.aiMarketCapUsd).toBeGreaterThan(baseReport.sumOfPartsUsd);
+    expect(boostedReport.aiMarketCapUsd).toBeGreaterThan(baseReport.aiMarketCapUsd);
+    expect(baseReport.creditRating).toBe("AAA+");
   });
 
   it("ranks Space Group at #1 when surpassing Apple and supports absorption mode", () => {

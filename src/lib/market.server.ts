@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { callSpaceAi, extractJsonFromAiText } from "./ai-provider.server";
 import { inferSectorFromCompany, normalizeCompanyId, parseCompaniesMarketCapCsv } from "./csv";
 import { deepWebSearch } from "./search.server";
 import type { GlobalCompany, RankingDatasetMeta } from "./types";
 
 const CMC_CSV_URL = "https://companiesmarketcap.com/?download=csv";
 const YF_SEARCH_URL = "https://query1.finance.yahoo.com/v1/finance/search";
-const LOVABLE_AI_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -507,7 +507,10 @@ async function logSearchSafely(query: string, resultCount: number): Promise<void
   }
 }
 
-export async function deepDiscoverCompany(companyQuery: string): Promise<{
+export async function deepDiscoverCompany(
+  companyQuery: string,
+  apiKeys?: string[] | undefined,
+): Promise<{
   company: GlobalCompany | null;
   sources: Array<{ title: string; url: string }>;
   error: string | null;
@@ -567,9 +570,8 @@ export async function deepDiscoverCompany(companyQuery: string): Promise<{
     .map((r) => ({ title: r.title, url: r.url }))
     .filter((s) => Boolean(s.url));
 
-  // 3. If Firecrawl returned results and LOVABLE_API_KEY is available, extract exact structured valuation with Lovable AI
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  if (webResults.length > 0 && lovableKey) {
+  // 3. Extract structured valuation with Gemini multi-key pool / Lovable AI
+  if (webResults.length > 0) {
     try {
       const contextBlob = webResults
         .map(
@@ -578,60 +580,39 @@ export async function deepDiscoverCompany(companyQuery: string): Promise<{
         )
         .join("\n\n---\n\n");
 
-      const aiRes = await fetch(LOVABLE_AI_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${lovableKey}`,
-        },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          temperature: 0.1,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                "Você é um analista financeiro de M&A. Extraia SOMENTE dos trechos fornecidos os dados reais da empresa solicitada. Responda estritamente em JSON com as chaves: name (string), symbol (string ou 'PRIVATE'), marketCapUsd (número em dólares americanos inteiros, ex: 157000000000 para $157B), country (país em inglês como 'United States', 'Brazil', etc), sector (em português: 'Tecnologia & IA', 'Semicondutores & Hardware', 'Aeroespacial & Defesa', 'Energia & Petróleo', 'Finanças & Pagamentos', 'E-Commerce & Varejo', 'Saúde & Biotecnologia', 'Automotivo & Mobilidade', 'Consumo, Luxo & Mídia', 'Telecomunicações', 'Indústria & Mineração' ou 'Corporativo Global'), isPrivate (boolean), summary (resumo em 1 frase em português citando o valuation encontrado). Nunca invente números se não houver evidência no texto.",
-            },
-            {
-              role: "user",
-              content: `Empresa alvo: "${cleaned}"\nYahoo Finance hint: ${yf ? JSON.stringify(yf) : "nenhum"}\n\nResultados da busca web:\n${contextBlob}`,
-            },
-          ],
-        }),
+      const aiRes = await callSpaceAi({
+        apiKeys,
+        expectJson: true,
+        temperature: 0.1,
+        systemPrompt:
+          "Você é um analista financeiro de M&A. Extraia SOMENTE dos trechos fornecidos os dados reais da empresa solicitada. Responda estritamente em JSON com as chaves: name (string), symbol (string ou 'PRIVATE'), marketCapUsd (número em dólares americanos inteiros, ex: 157000000000 para $157B), country (país em inglês como 'United States', 'Brazil', etc), sector (em português), isPrivate (boolean), summary (resumo em 1 frase em português citando o valuation encontrado). Nunca invente números se não houver evidência no texto.",
+        userPrompt: `Empresa alvo: "${cleaned}"\nYahoo Finance hint: ${yf ? JSON.stringify(yf) : "nenhum"}\n\nResultados da busca web:\n${contextBlob}`,
       });
 
-      if (aiRes.ok) {
-        const aiJson = (await aiRes.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const content = aiJson.choices?.[0]?.message?.content;
-        if (content) {
-          const parsedJson = JSON.parse(content);
-          const validated = ExtractedCompanySchema.safeParse(parsedJson);
-          if (validated.success) {
-            const d = validated.data;
-            return {
-              company: {
-                id: normalizeCompanyId(d.symbol === "PRIVATE" ? d.name : d.symbol, d.name),
-                rank: null,
-                name: d.name,
-                symbol: d.symbol,
-                marketCapUsd: Math.round(d.marketCapUsd),
-                priceUsd: null,
-                country: d.country,
-                sector: d.sector,
-                exchange: yf?.exchDisp,
-                isPrivate: d.isPrivate,
-                source: "firecrawl-ai",
-                sourceUrl: sources[0]?.url,
-                summary: d.summary,
-              },
-              sources,
-              error: null,
-            };
-          }
+      if (aiRes) {
+        const parsedJson = extractJsonFromAiText(aiRes.text);
+        const validated = ExtractedCompanySchema.safeParse(parsedJson);
+        if (validated.success) {
+          const d = validated.data;
+          return {
+            company: {
+              id: normalizeCompanyId(d.symbol === "PRIVATE" ? d.name : d.symbol, d.name),
+              rank: null,
+              name: d.name,
+              symbol: d.symbol,
+              marketCapUsd: Math.round(d.marketCapUsd),
+              priceUsd: null,
+              country: d.country,
+              sector: d.sector,
+              exchange: yf?.exchDisp,
+              isPrivate: d.isPrivate,
+              source: "firecrawl-ai",
+              sourceUrl: sources[0]?.url,
+              summary: d.summary,
+            },
+            sources,
+            error: null,
+          };
         }
       }
     } catch (err) {

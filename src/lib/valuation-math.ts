@@ -22,9 +22,37 @@ const SYNERGY_COMBOS: Array<{
       "Controle conjunto de chips e plataformas de inteligência artificial reduz custo de computação e cria barreira quase intransponível.",
   },
   {
+    sectors: ["Entretenimento & Cinema", "Esportes & Entretenimento"],
+    title: "Super-Ecossistema Mídia + Esportes Globais",
+    bonusPercent: 8.8,
+    explanation:
+      "Transmissão exclusiva de NBA, NFL e Premier League integrada à Netflix, Canal Space e estúdios próprios dispara assinantes e publicidade.",
+  },
+  {
+    sectors: ["Redes Sociais & Tecnologia", "Consumo, Luxo & Mídia"],
+    title: "Distribuição Viral Direta para Marcas Próprias",
+    bonusPercent: 8.2,
+    explanation:
+      "Instagram e WhatsApp convertem bilhões de usuários diretamente para Space Wear, Space Drinks e Space Chocolates com CAC próximo de zero.",
+  },
+  {
+    sectors: ["Redes Sociais & Tecnologia", "Entretenimento & Cinema"],
+    title: "Audiência Global + Propriedade Intelectual",
+    bonusPercent: 7.5,
+    explanation:
+      "Lançamentos de Marvel, Blumhouse e Netflix amplificados organicamente via Instagram e WhatsApp dominam a atenção global.",
+  },
+  {
+    sectors: ["Esportes & Entretenimento", "Consumo, Luxo & Mídia"],
+    title: "Patrocínio Nativo em Estádios & Franquias",
+    bonusPercent: 6.4,
+    explanation:
+      "Golden State Warriors, Dallas Cowboys e Arsenal FC funcionam como vitrine planetária das marcas próprias da Space Group.",
+  },
+  {
     sectors: ["Tecnologia & IA", "Aeroespacial & Defesa"],
     title: "Infraestrutura Orbital & Conectividade",
-    bonusPercent: 8.0,
+    bonusPercent: 7.0,
     explanation:
       "Sinergia direta entre computação em nuvem, satélites e infraestrutura espacial da Space.",
   },
@@ -36,49 +64,19 @@ const SYNERGY_COMBOS: Array<{
       "Captura de margem ponta a ponta unindo distribuição global, crédito e rails financeiros próprios.",
   },
   {
-    sectors: ["Energia & Petróleo", "Automotivo & Mobilidade"],
-    title: "Cadeia Integrada Energia + Mobilidade",
-    bonusPercent: 6.5,
-    explanation:
-      "Domínio da matriz energética combinado com frotas, eletrificação e logística autônoma.",
-  },
-  {
     sectors: ["Energia & Petróleo", "Tecnologia & IA"],
     title: "Autossuficiência Energética para Data Centers",
-    bonusPercent: 7.0,
+    bonusPercent: 6.8,
     explanation:
       "Fornecimento cativo de energia reduz gargalo crítico de expansão de data centers de IA.",
   },
-  {
-    sectors: ["Tecnologia & IA", "Telecomunicações"],
-    title: "Rede Global + Distribuição Digital",
-    bonusPercent: 5.8,
-    explanation:
-      "Controle da última milha de dados acelera distribuição de software e serviços proprietários.",
-  },
-  {
-    sectors: ["Consumo, Luxo & Mídia", "E-Commerce & Varejo"],
-    title: "Poder de Marca + Canal Direto",
-    bonusPercent: 5.5,
-    explanation:
-      "Expansão de margem combinando marcas globais de alto valor com logística própria.",
-  },
-  {
-    sectors: ["Indústria & Mineração", "Semicondutores & Hardware"],
-    title: "Matéria-Prima Estratégica & Manufatura",
-    bonusPercent: 5.2,
-    explanation: "Segurança de cadeia de suprimentos para minerais críticos e manufatura pesada.",
-  },
 ];
-
-export interface QuantitativeValuationResult {
-  report: AIValuationReport;
-}
 
 export function computeQuantitativeValuation(
   core: SpaceCoreConfig,
   acquisitions: AcquiredCompany[],
   totalTop100MarketCapUsd: number,
+  eventImpactPercent = 0,
   fallbackReason?: string,
 ): AIValuationReport {
   const spaceCoreValueUsd = Math.max(
@@ -125,14 +123,12 @@ export function computeQuantitativeValuation(
 
   const sumOfPartsUsd = spaceCoreValueUsd + acquiredStakesValueUsd;
 
-  // Compute cross-sector and horizontal synergies
   const synergyDrivers: SynergyDriver[] = [];
   let synergyPercent = 0;
 
-  // 1. Horizontal consolidation within the same sector (2+ controlled companies in same sector)
   for (const [sector, info] of sectorValueMap.entries()) {
     if (info.companies.length >= 2) {
-      const horizBonus = Math.min(10, (info.companies.length - 1) * 3.2);
+      const horizBonus = Math.min(10, (info.companies.length - 1) * 2.8);
       synergyPercent += horizBonus;
       synergyDrivers.push({
         title: `Consolidação Horizontal em ${sector}`,
@@ -143,7 +139,6 @@ export function computeQuantitativeValuation(
     }
   }
 
-  // 2. Vertical / Cross-sector combos
   for (const combo of SYNERGY_COMBOS) {
     const a = sectorValueMap.get(combo.sectors[0]);
     const b = sectorValueMap.get(combo.sectors[1]);
@@ -158,7 +153,6 @@ export function computeQuantitativeValuation(
     }
   }
 
-  // 3. Global geographic scale bonus
   if (countries.size >= 3) {
     const geoBonus = Math.min(6, (countries.size - 2) * 1.4);
     synergyPercent += geoBonus;
@@ -171,20 +165,28 @@ export function computeQuantitativeValuation(
     });
   }
 
-  // Cap synergy premium at 38% for economic realism
   const cappedSynergyPercent = Number(Math.min(38, synergyPercent).toFixed(1));
+  const clampedEventImpact = Number(
+    Math.min(
+      35,
+      Math.max(-35, Number.isFinite(eventImpactPercent) ? eventImpactPercent : 0),
+    ).toFixed(1),
+  );
   const synergyPremiumUsd = sumOfPartsUsd * (cappedSynergyPercent / 100);
-  const aiMarketCapUsd = Math.round(sumOfPartsUsd + controlPremiumUsd + synergyPremiumUsd);
+  const preEventValuation = sumOfPartsUsd + controlPremiumUsd + synergyPremiumUsd;
+  const aiMarketCapUsd = Math.max(
+    Math.round(sumOfPartsUsd * 0.5),
+    Math.round(preEventValuation * (1 + clampedEventImpact / 100)),
+  );
 
   const benchmarkPool = Math.max(totalTop100MarketCapUsd, 45_000_000_000_000);
   const globalDominanceSharePercent = Number(
     Math.min(100, (aiMarketCapUsd / benchmarkPool) * 100).toFixed(2),
   );
 
-  // Monopoly Index 0..100
   const scaleScore = Math.min(45, (Math.log10(Math.max(aiMarketCapUsd, 1e9)) - 9) * 10.5);
-  const controlScore = Math.min(25, fullMonopolies * 5 + majorityControls * 2.5);
-  const sectorScore = Math.min(20, sectorValueMap.size * 3.5);
+  const controlScore = Math.min(25, fullMonopolies * 4 + majorityControls * 2.5);
+  const sectorScore = Math.min(20, sectorValueMap.size * 3);
   const geoScore = Math.min(10, countries.size * 2);
   const monopolyIndex = Math.round(
     Math.min(100, Math.max(5, scaleScore + controlScore + sectorScore + geoScore)),
@@ -204,23 +206,19 @@ export function computeQuantitativeValuation(
               : "A";
 
   const riskFactors: string[] = [];
-  if (fullMonopolies >= 2 || monopolyIndex >= 65) {
+  if (fullMonopolies >= 3 || monopolyIndex >= 65) {
     riskFactors.push(
-      "Escrutínio antitruste elevado (FTC, Comissão Europeia e CADE) devido ao grau de concentração de mercado.",
+      "Pressão antitruste global (FTC, Comissão Europeia e CADE) devido ao controle simultâneo de redes sociais, streaming, estúdios e esportes.",
     );
   }
-  if (acquisitions.length === 0) {
+  if (acquisitions.some((a) => a.category === "sports")) {
     riskFactors.push(
-      "Dependência total da operação-mãe Space; aquisições estratégicas diversificam receita e destravam prêmio de holding.",
-    );
-  } else if (sectorValueMap.size <= 2) {
-    riskFactors.push(
-      "Alta concentração setorial: diversificar para infraestrutura energética, finanças ou semicondutores reduz volatilidade.",
+      "Regras de Fair Play Financeiro e teto salarial (NBA/NFL/Premier League) limitam aportes diretos irrestritos entre franquias.",
     );
   }
-  if (acquisitions.some((a) => a.ownershipPercent < 51)) {
+  if (acquisitions.some((a) => a.isProprietaryBrand)) {
     riskFactors.push(
-      "Participações minoritárias (<51%) não capturam prêmio de controle pleno nem consolidação total de fluxo de caixa.",
+      "Escala fabril e logística das marcas próprias (Space Wear, Space Drinks, Space Chocolates) exige defesa contínua de margens e cadeia de suprimentos.",
     );
   }
   if (riskFactors.length === 0) {
@@ -235,41 +233,33 @@ export function computeQuantitativeValuation(
       name: "NVIDIA",
       symbol: "NVDA",
       rationale:
-        "Pilar global de aceleração de IA; destrava sinergia vertical imediata com a Space.",
-      expectedSynergy: "+9.5% Sinergia Silício + IA",
+        "Acelera produção de efeitos da Marvel/Blumhouse e IA do Instagram/WhatsApp com chips próprios.",
+      expectedSynergy: "+9.5% Silício + IA",
     },
     {
-      name: "TSMC",
-      symbol: "TSM",
+      name: "The Walt Disney Company",
+      symbol: "DIS",
       rationale:
-        "Fundição crítica de chips avançados; controle de gargalo global de semicondutores.",
-      expectedSynergy: "Monopólio de Manufatura",
+        "Consolida ESPN + parques + franquias globais sob o mesmo teto da Marvel e Netflix.",
+      expectedSynergy: "Monopólio de Entretenimento",
     },
     {
-      name: "Visa",
-      symbol: "V",
-      rationale:
-        "Rails financeiros de margem ultra-alta para monetizar todo o ecossistema Space Group.",
-      expectedSynergy: "+7.2% Comércio + Pagamentos",
+      name: "Nike",
+      symbol: "NKE",
+      rationale: "Fusão fabril e de varejo global com a Space Wear, Warriors, Cowboys e Arsenal.",
+      expectedSynergy: "Escala Global em Moda & Esportes",
     },
     {
-      name: "Saudi Aramco",
-      symbol: "2222.SR",
-      rationale: "Caixa soberano e segurança energética para data centers e operações industriais.",
-      expectedSynergy: "+7.0% Energia + IA",
+      name: "Coca-Cola",
+      symbol: "KO",
+      rationale: "Rede de engarrafamento planetária para explodir a distribuição da Space Drinks.",
+      expectedSynergy: "Distribuição Mundial de Bebidas",
     },
     {
-      name: "Petrobras",
-      symbol: "PBR",
-      rationale: "Geração de caixa massiva em energia e expansão estratégica na América Latina.",
-      expectedSynergy: "Escala Energética & Regional",
-    },
-    {
-      name: "Nu Holdings",
-      symbol: "NU",
-      rationale:
-        "Banco digital de alto crescimento para liderar serviços financeiros do conglomerado.",
-      expectedSynergy: "Fintech & Base Massiva",
+      name: "Apple",
+      symbol: "AAPL",
+      rationale: "Controle total do hardware onde rodam WhatsApp, Instagram e Netflix.",
+      expectedSynergy: "Integração Hardware + Software",
     },
   ];
 
@@ -277,10 +267,7 @@ export function computeQuantitativeValuation(
     .filter((t) => !ownedSymbols.has(t.symbol.toUpperCase()))
     .slice(0, 3);
 
-  const executiveSummary =
-    acquisitions.length === 0
-      ? `A ${core.groupName} opera atualmente ancorada na empresa-mãe ${core.name}, avaliada em base standalone. Inicie aquisições globais no Terminal M&A para destravar prêmios de controle, sinergias verticais e escalar o ranking mundial.`
-      : `Com ${acquisitions.length} ${acquisitions.length === 1 ? "empresa adquirida" : "empresas adquiridas"} em ${sectorValueMap.size} ${sectorValueMap.size === 1 ? "setor" : "setores"} e presença em ${countries.size} ${countries.size === 1 ? "país" : "países"}, a ${core.groupName} alcança prêmio consolidado de sinergia de +${cappedSynergyPercent.toFixed(1)}% sobre a soma das partes, sustentando classificação ${creditRating} e índice de monopólio ${monopolyIndex}/100.`;
+  const executiveSummary = `A ${core.groupName} consolida ${acquisitions.length} empresas e marcas próprias em ${sectorValueMap.size} setores, combinando streaming (Netflix), cinema (Marvel/Blumhouse), redes sociais (Instagram/WhatsApp), esportes de elite (Warriors, Cowboys, Arsenal) e bens de consumo próprios com prêmio de sinergia de +${cappedSynergyPercent.toFixed(1)}%${clampedEventImpact !== 0 ? ` e ajuste de eventos de mercado de ${clampedEventImpact > 0 ? "+" : ""}${clampedEventImpact}%` : ""}.`;
 
   return {
     engine: "quantitative-engine",
@@ -292,12 +279,13 @@ export function computeQuantitativeValuation(
     controlPremiumUsd,
     synergyPremiumPercent: cappedSynergyPercent,
     synergyPremiumUsd,
+    eventImpactPercent: clampedEventImpact,
     aiMarketCapUsd,
     monopolyIndex,
     creditRating,
     globalDominanceSharePercent,
     executiveSummary,
-    synergyDrivers,
+    synergyDrivers: synergyDrivers.slice(0, 6),
     riskFactors,
     recommendedTargets,
     fallbackReason,
@@ -427,6 +415,7 @@ export function simulateAcquisitionImpact(
   globalCompanies: GlobalCompany[],
   totalTop100MarketCapUsd: number,
   absorbFullAcquisitions: boolean,
+  eventImpactPercent = 0,
 ): {
   currentRank: number;
   projectedRank: number;
@@ -439,6 +428,7 @@ export function simulateAcquisitionImpact(
     core,
     currentAcquisitions,
     totalTop100MarketCapUsd,
+    eventImpactPercent,
   );
   const currentRanking = buildGlobalRanking(
     globalCompanies,
@@ -486,6 +476,7 @@ export function simulateAcquisitionImpact(
     core,
     nextAcquisitions,
     totalTop100MarketCapUsd,
+    eventImpactPercent,
   );
   const projectedRanking = buildGlobalRanking(
     globalCompanies,

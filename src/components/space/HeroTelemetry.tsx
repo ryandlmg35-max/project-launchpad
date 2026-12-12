@@ -96,7 +96,11 @@ export function HeroTelemetry({
             className="border-border bg-muted/60 font-mono text-[11px] text-muted-foreground"
           >
             <Brain className="mr-1 h-3 w-3 text-primary" />
-            {valuation.engine === "lovable-ai" ? "Lovable AI" : "Motor Quantitativo"}
+            {valuation.engine === "gemini-ai"
+              ? "Gemini IA"
+              : valuation.engine === "lovable-ai"
+                ? "Lovable AI"
+                : "Motor Quantitativo"}
           </Badge>
         </div>
 
