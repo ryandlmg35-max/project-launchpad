@@ -316,11 +316,11 @@ export function createInitialEmpireState(): EmpireState {
 const EmpireStateSchema = z.object({
   version: z.number().int().default(2),
   core: z.object({
-    name: z.string().min(1).max(80),
-    groupName: z.string().min(1).max(80),
-    tagline: z.string().max(320),
-    sector: z.string().min(1).max(80),
-    headquarters: z.string().min(1).max(80),
+    name: z.string().min(1).max(160),
+    groupName: z.string().min(1).max(160),
+    tagline: z.string().max(500),
+    sector: z.string().min(1).max(160),
+    headquarters: z.string().min(1).max(300),
     baseValuationUsd: z.number().finite().min(0),
     annualRevenueUsd: z.number().finite().min(0),
   }),

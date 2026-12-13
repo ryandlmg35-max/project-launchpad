@@ -365,7 +365,8 @@ function SpaceGroupTerminal() {
           (d) =>
             `- id=${d.id} | ${d.name} | Market Cap: ${formatUsdCompact(d.totalMarketCapUsd)} | CEO: ${d.ceoName} | Sede: ${d.headquarters} | Empresas: ${d.assets.map((a) => a.name).join(", ")}`,
         )
-        .join("\n"),
+        .join("\n")
+        .slice(0, 5500),
     [spaceDivisions],
   );
 
@@ -556,7 +557,7 @@ function SpaceGroupTerminal() {
           monthEventsSummary: snap.recentEventsSummary,
           monthLedgerNetUsd,
           monthLedgerSummary,
-          directivesSummary: buildPrimitivesPromptContext(snap.empire),
+          directivesSummary: buildPrimitivesPromptContext(snap.empire).slice(0, 7500),
           apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
       });
@@ -578,9 +579,12 @@ function SpaceGroupTerminal() {
       setMonthlyModalOpen(true);
       toast.warning(`Fechamento de ${report.monthLabel} pronto — revise e libere os salários!`);
     },
-    onError: () => {
+    onError: (err) => {
+      console.error("[monthlyClosingMutation] Failed:", err);
+      const detail = err instanceof Error ? err.message.slice(0, 140) : "";
       toast.error("Erro ao gerar auditoria mensal pela IA. Tentando de novo em instantes.", {
         id: "month-audit-error",
+        ...(detail ? { description: detail } : {}),
       });
     },
   });

@@ -934,9 +934,9 @@ export async function generateMonthlyClosingReport(params: {
     systemPrompt,
     userPrompt,
     expectJson: true,
-    temperature: 0.45,
-    thinkingLevel: "low",
-    maxOutputTokens: 4096,
+    temperature: 0.4,
+    thinkingLevel: "minimal",
+    maxOutputTokens: 6144,
     apiKeys,
   });
 
@@ -959,11 +959,19 @@ export async function generateMonthlyClosingReport(params: {
       };
     }
 
-    const aiById = new Map(parsed.data.divisions.map((d) => [d.divisionId, d]));
+    const norm = (s: string) => s.trim().toLowerCase();
+    const aiById = new Map(parsed.data.divisions.map((d) => [norm(d.divisionId), d]));
     const divisionReports: DivisionMonthlyReport[] = [];
 
     for (const div of divisions) {
-      const item = aiById.get(div.id);
+      const item =
+        aiById.get(norm(div.id)) ??
+        aiById.get(norm(div.name)) ??
+        parsed.data.divisions.find(
+          (d) =>
+            norm(d.divisionId).includes(norm(div.id)) ||
+            norm(div.name).includes(norm(d.divisionId)),
+        );
       if (!item) continue;
       const ceoSalaryUsd = Math.round(item.ceoSalaryUsd);
       const staffPayrollUsd = Math.round(item.staffPayrollUsd);

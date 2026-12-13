@@ -101,7 +101,7 @@ export const negotiateAcquisition = createServerFn({ method: "POST" })
             }),
           )
           .max(30),
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -121,7 +121,7 @@ export const triggerWorldPulse = createServerFn({ method: "POST" })
         reputationScore: z.number().finite().min(0).max(100),
         cashBalanceUsd: z.number().finite(),
         simDate: SimDateSchema,
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         lifeContext: z.string().max(6500).optional(),
         recentEventsSummary: z.array(z.string()).max(20),
         recentChatsSummary: z.string().max(2500).default(""),
@@ -147,7 +147,7 @@ export const resolveEventDecision = createServerFn({ method: "POST" })
         reputationScore: z.number().finite().min(0).max(100),
         cashBalanceUsd: z.number().finite(),
         simDate: SimDateSchema,
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -181,7 +181,7 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
           )
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         lifeContext: z.string().max(6500).optional(),
         apiKeys: ApiKeysSchema,
       })
@@ -217,7 +217,7 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
           )
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         lifeContext: z.string().max(6500).optional(),
         apiKeys: ApiKeysSchema,
       })
@@ -255,15 +255,31 @@ export const generateMonthlyClosing = createServerFn({ method: "POST" })
         monthEventsSummary: z.array(z.string()).max(30),
         monthLedgerNetUsd: z.number().finite(),
         monthLedgerSummary: z.array(z.string()).max(30),
-        directivesSummary: z.string().max(4500).optional(),
+        directivesSummary: z.string().max(8000).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const first = await generateMonthlyClosingReport(data);
-    if (first.report) return first;
-    return generateMonthlyClosingReport(data);
+    try {
+      const started = Date.now();
+      const first = await generateMonthlyClosingReport(data);
+      if (first.report) return first;
+      // Only retry immediately if the first attempt failed quickly (avoid HTTP gateway timeout)
+      if (Date.now() - started < 10_000) {
+        return await generateMonthlyClosingReport(data);
+      }
+      return first;
+    } catch (err) {
+      console.error("[generateMonthlyClosing] Unexpected error:", err);
+      return {
+        report: null,
+        error:
+          err instanceof Error
+            ? `Erro interno na auditoria mensal: ${err.message}`
+            : "Erro interno ao gerar auditoria mensal.",
+      };
+    }
   });
 
 export const testAiKeyPool = createServerFn({ method: "POST" })
@@ -305,7 +321,7 @@ export const characterInitiative = createServerFn({ method: "POST" })
             }),
           )
           .max(30),
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         lifeContext: z.string().max(6500).optional(),
         secondsSinceUserSpoke: z.number().finite().min(0),
         apiKeys: ApiKeysSchema,
@@ -368,7 +384,7 @@ export const evaluateConsequence = createServerFn({ method: "POST" })
         cashBalanceUsd: z.number().finite(),
         simDate: SimDateSchema,
         financeSummary: z.string().max(1500),
-        divisionsSummary: z.string().max(2500).optional(),
+        divisionsSummary: z.string().max(6000).optional(),
         lifeContext: z.string().max(6500).optional(),
         recentConsequences: z.array(z.string().max(300)).max(8),
         apiKeys: ApiKeysSchema,
