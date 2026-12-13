@@ -4,7 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatUsdCompact } from "@/lib/format";
-import type { BoardChatMessage, ChatChannelId } from "@/lib/types";
+import { moodLabel } from "@/lib/primitives";
+import type { BoardChatMessage, ChatChannelId, RelationshipMeters } from "@/lib/types";
 
 interface BoardroomChatProps {
   groupName: string;
@@ -15,6 +16,7 @@ interface BoardroomChatProps {
   onSendMessage: (channel: ChatChannelId, message: string) => void;
   onResetChannel: (channel: ChatChannelId) => void;
   unread?: Partial<Record<ChatChannelId, number>> | undefined;
+  relationships?: RelationshipMeters | undefined;
 }
 
 interface ChannelMeta {
@@ -106,6 +108,7 @@ export function BoardroomChat({
   onSendMessage,
   onResetChannel,
   unread,
+  relationships,
 }: BoardroomChatProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -148,6 +151,13 @@ export function BoardroomChat({
             const active = ch.id === activeChannel;
             const chMessages = threads[ch.id] ?? [];
             const lastMsg = chMessages[chMessages.length - 1];
+            const relScore = relationships
+              ? ch.id === "sofia"
+                ? relationships.sofiaMood
+                : ch.id === "axion"
+                  ? relationships.axionLoyalty
+                  : relationships.boardConfidence
+              : null;
 
             return (
               <button
@@ -176,9 +186,16 @@ export function BoardroomChat({
                       )}
                     </span>
                   </div>
-                  <p className={`font-mono text-[10px] font-medium ${ch.accentText}`}>
-                    {ch.roleLabel}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className={`font-mono text-[10px] font-medium ${ch.accentText}`}>
+                      {ch.roleLabel}
+                    </p>
+                    {relScore !== null && (
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {relScore}% • {moodLabel(relScore)}
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
                     {lastMsg?.content ?? ch.description}
                   </p>

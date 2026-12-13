@@ -218,7 +218,9 @@ export type TransactionSource =
   | "initiative"
   | "consequence"
   | "interest"
-  | "liquidation";
+  | "liquidation"
+  | "recurring"
+  | "asset-launch";
 
 export interface FinancialTransaction {
   id: string;
@@ -290,6 +292,10 @@ export interface EmpireState {
   finance: FinanceHealth;
   consequenceLog: ConsequenceRecord[];
   pendingConsequences: PendingConsequence[];
+  directives: ActiveDirective[];
+  recurringFlows: RecurringCashflow[];
+  worldFacts: WorldFact[];
+  relationships: RelationshipMeters;
   gameOver: { reason: string; at: SimCalendarDate } | null;
 }
 
@@ -317,6 +323,8 @@ export type ConsequenceKind =
   | "event_ignored"
   | "finance"
   | "follow_up"
+  | "directive"
+  | "asset_change"
   | "other";
 
 export interface ConsequenceRecord {
@@ -339,6 +347,54 @@ export interface PendingConsequence {
   dueOrdinal: number;
   dueDate: SimCalendarDate;
   sourceTitle: string;
+}
+
+export interface ActiveDirective {
+  id: string;
+  title: string;
+  description: string;
+  scope: string; // "all" or a DivisionId
+  payrollModifierPercent: number;
+  revenueModifierPercent: number;
+  expensesModifierPercent: number;
+  monthlyReputationDelta: number;
+  createdBy: string;
+  startedAt: SimCalendarDate;
+  remainingMonths: number | null;
+  active: boolean;
+}
+
+export interface RecurringCashflow {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  monthlyAmountUsd: number;
+  account: "group" | "personal";
+  divisionId?: string | undefined;
+  remainingMonths: number | null;
+  createdBy: string;
+  startedAt: SimCalendarDate;
+  active: boolean;
+}
+
+export type WorldFactCategory =
+  "alianca" | "rivalidade" | "politica" | "escandalo" | "pessoal" | "marco" | "segredo";
+
+export interface WorldFact {
+  id: string;
+  category: WorldFactCategory;
+  title: string;
+  detail: string;
+  createdBy: string;
+  simDate: SimCalendarDate;
+  pinned: boolean;
+}
+
+export interface RelationshipMeters {
+  sofiaMood: number; // 0..100
+  axionLoyalty: number; // 0..100
+  boardConfidence: number; // 0..100
 }
 
 export type ProjectKind = "sede" | "construcao" | "campanha" | "tecnologia" | "evento" | "outro";

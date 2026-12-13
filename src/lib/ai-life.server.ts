@@ -9,6 +9,7 @@ import { formatSimDate } from "./calendar";
 import type { ConsequenceResult } from "./consequences";
 import type { ConsequenceRequest } from "./finance";
 import { parseGameActions, PERSONAL_CATEGORIES, type GameAction } from "./game-actions";
+import { WORLD_FACT_CATEGORIES } from "./primitives";
 import type {
   AcquiredCompany,
   AiExecutionMeta,
@@ -321,6 +322,28 @@ const ConsequenceSchema = z.object({
     })
     .nullable()
     .catch(null),
+  newFact: z
+    .object({
+      category: z.enum(WORLD_FACT_CATEGORIES).catch("marco"),
+      title: z
+        .string()
+        .min(3)
+        .transform((v) => v.slice(0, 120)),
+      detail: z
+        .string()
+        .min(5)
+        .transform((v) => v.slice(0, 420)),
+    })
+    .nullable()
+    .catch(null),
+  relationshipDelta: z
+    .object({
+      sofiaMood: clampNum(-15, 15).catch(0),
+      axionLoyalty: clampNum(-15, 15).catch(0),
+      boardConfidence: clampNum(-15, 15).catch(0),
+    })
+    .nullable()
+    .catch(null),
 });
 
 export async function evaluateConsequenceAi(params: {
@@ -358,8 +381,10 @@ export async function evaluateConsequenceAi(params: {
         ? "ESTE pedido já é um desdobramento agendado: followUps deve ser []."
         : "Use followUps quando fizer sentido; senão []."),
     "reaction: opcional — Axion (bastidores, amigo de bar) ou Sofia (esposa e Co-CEO) mandando uma mensagem curta de WhatsApp reagindo a isso, em português natural, sem lista. Use null se não houver reação natural.",
+    "newFact: opcional — se isso criou um fato marcante e permanente no universo (ex.: rivalidade, aliança, escândalo, marco), devolva { category ('alianca'|'rivalidade'|'politica'|'escandalo'|'pessoal'|'marco'|'segredo'), title, detail }; senão null.",
+    "relationshipDelta: opcional — se isso mexer no humor da Sofia, lealdade do Axion ou confiança do Conselho, devolva { sofiaMood, axionLoyalty, boardConfidence } (entre -15 e +15); senão null.",
     "Evite repetir efeitos já listados em 'Consequências recentes'. Escreva tudo em português do Brasil.",
-    'Responda ESTRITAMENTE em JSON: { "headline": string, "narrative": string, "cashDeltaUsd": number, "reputationDelta": number, "valuationDeltaPercent": number, "followUps": [ { "inDays": number, "description": string } ], "reaction": { "channel": "axion"|"sofia", "content": string } | null }.',
+    'Responda ESTRITAMENTE em JSON: { "headline": string, "narrative": string, "cashDeltaUsd": number, "reputationDelta": number, "valuationDeltaPercent": number, "followUps": [ { "inDays": number, "description": string } ], "reaction": { "channel": "axion"|"sofia", "content": string } | null, "newFact": { "category": string, "title": string, "detail": string } | null, "relationshipDelta": { "sofiaMood": number, "axionLoyalty": number, "boardConfidence": number } | null }.',
     "",
     "CONTEXTO ATUAL:",
     portfolioText,
@@ -410,6 +435,8 @@ export async function evaluateConsequenceAi(params: {
       valuationDeltaPercent: Math.round(parsed.data.valuationDeltaPercent * 10) / 10,
       followUps: params.request.isFollowUp ? [] : parsed.data.followUps,
       reaction: parsed.data.reaction,
+      newFact: parsed.data.newFact,
+      relationshipDelta: parsed.data.relationshipDelta,
     },
     error: null,
   };

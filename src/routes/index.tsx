@@ -35,6 +35,7 @@ import { AiValuationPanel } from "@/components/space/AiValuationPanel";
 import { BoardroomChat } from "@/components/space/BoardroomChat";
 import { FinanceHealthPanel } from "@/components/space/FinanceHealthPanel";
 import { HqMapModal, type HqMapTarget } from "@/components/space/HqMapModal";
+import { LiveNewsTicker } from "@/components/space/LiveNewsTicker";
 import { PersonalLifePanel } from "@/components/space/PersonalLifePanel";
 import { ProjectsPanel } from "@/components/space/ProjectsPanel";
 import { DivisionsPanel } from "@/components/space/DivisionsPanel";
@@ -89,6 +90,12 @@ import {
   transferGroupToPersonal,
   type DivisionDefaults,
 } from "@/lib/game-actions";
+import {
+  applyDirectivesToMonthlyReport,
+  buildLiveNewsHeadlines,
+  buildPrimitivesPromptContext,
+  settleMonthlyPrimitives,
+} from "@/lib/primitives";
 import { formatPercent, formatRank, formatUsdCompact } from "@/lib/format";
 import {
   getGlobalRanking,
@@ -358,6 +365,10 @@ function SpaceGroupTerminal() {
         finance: empire.finance,
         cashBalanceUsd: empire.cashBalanceUsd,
         pendingConsequences: empire.pendingConsequences,
+        directives: empire.directives,
+        recurringFlows: empire.recurringFlows,
+        worldFacts: empire.worldFacts,
+        relationships: empire.relationships,
       }),
     [
       empire.projects,
@@ -365,8 +376,14 @@ function SpaceGroupTerminal() {
       empire.finance,
       empire.cashBalanceUsd,
       empire.pendingConsequences,
+      empire.directives,
+      empire.recurringFlows,
+      empire.worldFacts,
+      empire.relationships,
     ],
   );
+
+  const liveNewsItems = useMemo(() => buildLiveNewsHeadlines(empire), [empire]);
 
   const recentEventsSummary = useMemo(
     () =>
@@ -514,6 +531,7 @@ function SpaceGroupTerminal() {
           monthEventsSummary: snap.recentEventsSummary,
           monthLedgerNetUsd,
           monthLedgerSummary,
+          directivesSummary: buildPrimitivesPromptContext(snap.empire),
           apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
         },
       });
@@ -530,7 +548,7 @@ function SpaceGroupTerminal() {
       }
       setEmpire((prev) => ({
         ...prev,
-        pendingMonthlyClosing: report,
+        pendingMonthlyClosing: applyDirectivesToMonthlyReport(report, prev.directives),
       }));
       setMonthlyModalOpen(true);
       toast.warning(`Fechamento de ${report.monthLabel} pronto — revise e libere os salários!`);
@@ -564,6 +582,7 @@ function SpaceGroupTerminal() {
           cashBalanceUsd: snap.empire.cashBalanceUsd,
           simDate: snap.empire.calendar,
           divisionsSummary: snap.divisionsPromptSummary,
+          lifeContext: snap.lifeContext,
           recentEventsSummary: snap.recentEventsSummary,
           recentChatsSummary: snap.recentChatsSummary,
           apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
@@ -1361,7 +1380,7 @@ function SpaceGroupTerminal() {
         divisionOrAsset: `${report.divisions.length} divisões`,
       });
 
-      return applyMonthlyUpkeep({
+      const afterUpkeep = applyMonthlyUpkeep({
         ...prev,
         calendar: nextMonthDate,
         cashBalanceUsd: afterPayroll.cashBalanceUsd,
@@ -1369,6 +1388,7 @@ function SpaceGroupTerminal() {
         pendingMonthlyClosing: null,
         closedMonths: [paidReport, ...prev.closedMonths].slice(0, 36),
       });
+      return settleMonthlyPrimitives(afterUpkeep).state;
     });
 
     setMonthlyModalOpen(false);
@@ -1793,6 +1813,53 @@ function SpaceGroupTerminal() {
     }
   };
 
+  const handleRevokeDirective = (directiveId: string) => {
+    const target = liveSnapshotRef.current.empire.directives.find((d) => d.id === directiveId);
+    if (!target) return;
+    setEmpire((prev) => ({
+      ...prev,
+      directives: prev.directives.map((d) => (d.id === directiveId ? { ...d, active: false } : d)),
+    }));
+    toast.info(`Diretriz revogada: ${target.title}`);
+    requestConsequence({
+      kind: "directive",
+      title: `Diretriz revogada: ${target.title}`,
+      details: `O CEO revogou a política "${target.title}" (${target.description}, escopo: ${target.scope}).`,
+    });
+  };
+
+  const handleCancelFlow = (flowId: string) => {
+    const target = liveSnapshotRef.current.empire.recurringFlows.find((f) => f.id === flowId);
+    if (!target) return;
+    setEmpire((prev) => ({
+      ...prev,
+      recurringFlows: prev.recurringFlows.map((f) =>
+        f.id === flowId ? { ...f, active: false } : f,
+      ),
+    }));
+    toast.info(`Contrato encerrado: ${target.title}`);
+    requestConsequence({
+      kind: "directive",
+      title: `Contrato mensal cancelado: ${target.title}`,
+      details: `O CEO cancelou o contrato recorrente "${target.title}" (${target.monthlyAmountUsd >= 0 ? "+" : ""}${formatUsdCompact(target.monthlyAmountUsd)}/mês).`,
+    });
+  };
+
+  const handleTogglePinFact = (factId: string) => {
+    setEmpire((prev) => ({
+      ...prev,
+      worldFacts: prev.worldFacts.map((f) => (f.id === factId ? { ...f, pinned: !f.pinned } : f)),
+    }));
+  };
+
+  const handleRemoveFact = (factId: string) => {
+    setEmpire((prev) => ({
+      ...prev,
+      worldFacts: prev.worldFacts.filter((f) => f.id !== factId),
+    }));
+    toast.info("Fato removido da memória viva.");
+  };
+
   const handleResetChatChannel = (channel: ChatChannelId) => {
     setEmpire((prev) => {
       if (channel === "axion") return { ...prev, axionMessages: [] };
@@ -2014,6 +2081,8 @@ function SpaceGroupTerminal() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6">
+        <LiveNewsTicker items={liveNewsItems} onClickBanner={() => setActiveTab("effects")} />
+
         <HeroTelemetry
           core={empire.core}
           valuation={activeValuation}
@@ -2080,7 +2149,7 @@ function SpaceGroupTerminal() {
               <ShieldAlert
                 className={`h-4 w-4 ${empire.finance.rating === "CCC" || empire.finance.rating === "D" ? "text-destructive" : "text-emerald"}`}
               />
-              Efeitos
+              Decretos
               <span className="ml-0.5 rounded bg-muted px-1 font-mono text-[10px]">
                 {empire.finance.rating}
               </span>
@@ -2215,7 +2284,14 @@ function SpaceGroupTerminal() {
           </TabsContent>
 
           <TabsContent value="effects" className="mt-0">
-            <FinanceHealthPanel empire={empire} isEvaluating={consequenceMutation.isPending} />
+            <FinanceHealthPanel
+              empire={empire}
+              isEvaluating={consequenceMutation.isPending}
+              onRevokeDirective={handleRevokeDirective}
+              onCancelFlow={handleCancelFlow}
+              onTogglePinFact={handleTogglePinFact}
+              onRemoveFact={handleRemoveFact}
+            />
           </TabsContent>
 
           <TabsContent value="boardroom" className="mt-0">
@@ -2232,6 +2308,7 @@ function SpaceGroupTerminal() {
               onSendMessage={handleSendChatMessage}
               onResetChannel={handleResetChatChannel}
               unread={unreadChats}
+              relationships={empire.relationships}
             />
           </TabsContent>
 

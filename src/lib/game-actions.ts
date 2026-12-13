@@ -3,7 +3,14 @@ import { addSimDays, formatSimDate } from "./calendar";
 import { appendCashTransaction, appendPersonalTransaction } from "./economy";
 import { buildFinanceSummary, creditBlockMessage, type ConsequenceRequest } from "./finance";
 import { formatUsdCompact } from "./format";
+import {
+  WORLD_FACT_CATEGORIES,
+  adjustRelationships,
+  buildPrimitivesPromptContext,
+} from "./primitives";
 import type {
+  AcquiredCompany,
+  ActiveDirective,
   DivisionOverride,
   EmpireProject,
   EmpireState,
@@ -12,7 +19,9 @@ import type {
   PersonalCategory,
   PersonalIdea,
   PersonalLife,
+  RecurringCashflow,
   SimCalendarDate,
+  WorldFact,
 } from "./types";
 
 export const INITIAL_PERSONAL_CASH_USD = 750_000_000;
@@ -83,6 +92,86 @@ const PersonalPurchaseSchema = z.object({
   payFrom: z.enum(["personal", "group"]).default("personal"),
 });
 
+const clampRange = (min: number, max: number) =>
+  z
+    .number()
+    .finite()
+    .transform((v) => Math.min(max, Math.max(min, v)));
+
+const EnactDirectiveSchema = z.object({
+  type: z.literal("enact_directive"),
+  title: shortText(3, 120),
+  description: shortText(5, 400),
+  scope: shortText(2, 40).default("all"),
+  payrollModifierPercent: clampRange(-50, 150).default(0),
+  revenueModifierPercent: clampRange(-60, 150).default(0),
+  expensesModifierPercent: clampRange(-60, 150).default(0),
+  monthlyReputationDelta: clampRange(-5, 5).default(0),
+  durationMonths: z.number().int().min(1).max(120).nullable().optional(),
+});
+
+const RevokeDirectiveSchema = z.object({
+  type: z.literal("revoke_directive"),
+  directiveId: shortText(2, 80),
+});
+
+const AddRecurringFlowSchema = z.object({
+  type: z.literal("add_recurring_flow"),
+  title: shortText(3, 120),
+  description: shortText(4, 360),
+  category: shortText(2, 60).default("Contrato Recorrente"),
+  monthlyAmountUsd: clampRange(-25e9, 25e9).refine((v) => Math.round(v) !== 0),
+  account: z.enum(["group", "personal"]).default("group"),
+  divisionId: shortText(2, 40).optional(),
+  durationMonths: z.number().int().min(1).max(120).nullable().optional(),
+});
+
+const CancelRecurringFlowSchema = z.object({
+  type: z.literal("cancel_recurring_flow"),
+  flowId: shortText(2, 80),
+});
+
+const CreateAssetSchema = z.object({
+  type: z.literal("create_asset"),
+  name: shortText(2, 90),
+  symbol: shortText(2, 12).optional(),
+  sector: shortText(2, 80),
+  country: shortText(2, 60).default("Brazil"),
+  startupCostUsd: clampRange(0, 50e9).default(0),
+  initialValuationUsd: clampRange(1_000_000, 100e9),
+  notes: shortText(3, 300).optional(),
+});
+
+const UpdateAssetSchema = z.object({
+  type: z.literal("update_asset"),
+  assetNameOrId: shortText(2, 100),
+  newName: shortText(2, 90).optional(),
+  newMarketCapUsd: clampRange(1_000_000, 50e12).optional(),
+  newNotes: shortText(2, 300).optional(),
+  closeAsset: z.boolean().optional(),
+  closeProceedsUsd: clampRange(0, 50e12).optional(),
+});
+
+const RecordFactSchema = z.object({
+  type: z.literal("record_fact"),
+  category: z.enum(WORLD_FACT_CATEGORIES).default("marco"),
+  title: shortText(3, 120),
+  detail: shortText(5, 420),
+  pinned: z.boolean().default(false),
+});
+
+const RemoveFactSchema = z.object({
+  type: z.literal("remove_fact"),
+  factId: shortText(2, 80),
+});
+
+const AdjustRelationshipSchema = z.object({
+  type: z.literal("adjust_relationship"),
+  sofiaMoodDelta: clampRange(-20, 20).default(0),
+  axionLoyaltyDelta: clampRange(-20, 20).default(0),
+  boardConfidenceDelta: clampRange(-20, 20).default(0),
+});
+
 const GameActionSchema = z.discriminatedUnion("type", [
   StartProjectSchema,
   CancelProjectSchema,
@@ -90,6 +179,15 @@ const GameActionSchema = z.discriminatedUnion("type", [
   SetDivisionHqSchema,
   PersonalActivitySchema,
   PersonalPurchaseSchema,
+  EnactDirectiveSchema,
+  RevokeDirectiveSchema,
+  AddRecurringFlowSchema,
+  CancelRecurringFlowSchema,
+  CreateAssetSchema,
+  UpdateAssetSchema,
+  RecordFactSchema,
+  RemoveFactSchema,
+  AdjustRelationshipSchema,
 ]);
 
 export type GameAction = z.infer<typeof GameActionSchema>;
@@ -292,6 +390,9 @@ export function startPersonalActivity(
   return {
     state: {
       ...paid.state,
+      relationships: input.withSofia
+        ? adjustRelationships(paid.state.relationships, { sofiaMood: 4 })
+        : paid.state.relationships,
       personal: {
         ...paid.state.personal,
         activities: [activity, ...paid.state.personal.activities].slice(0, 60),
@@ -509,6 +610,243 @@ export function applyGameActions(
         if (res.error) errors.push(res.error);
         break;
       }
+      case "enact_directive": {
+        const scope =
+          action.scope === "all" || ctx.divisionDefaults[action.scope] ? action.scope : "all";
+        const dir: ActiveDirective = {
+          id: uid("dir"),
+          title: action.title,
+          description: action.description,
+          scope,
+          payrollModifierPercent: Math.round(action.payrollModifierPercent),
+          revenueModifierPercent: Math.round(action.revenueModifierPercent),
+          expensesModifierPercent: Math.round(action.expensesModifierPercent),
+          monthlyReputationDelta: Math.round(action.monthlyReputationDelta * 10) / 10,
+          createdBy: ctx.requestedBy,
+          startedAt: { ...state.calendar },
+          remainingMonths: action.durationMonths ?? null,
+          active: true,
+        };
+        state = { ...state, directives: [dir, ...state.directives].slice(0, 40) };
+        const mods = [
+          dir.payrollModifierPercent !== 0
+            ? `folha ${dir.payrollModifierPercent > 0 ? "+" : ""}${dir.payrollModifierPercent}%`
+            : null,
+          dir.revenueModifierPercent !== 0
+            ? `receita ${dir.revenueModifierPercent > 0 ? "+" : ""}${dir.revenueModifierPercent}%`
+            : null,
+          dir.expensesModifierPercent !== 0
+            ? `custos ${dir.expensesModifierPercent > 0 ? "+" : ""}${dir.expensesModifierPercent}%`
+            : null,
+        ].filter(Boolean);
+        notes.push(
+          `Diretriz em vigor: ${dir.title}${mods.length > 0 ? ` (${mods.join(", ")})` : ""}`,
+        );
+        break;
+      }
+      case "revoke_directive": {
+        const target = state.directives.find((d) => d.id === action.directiveId && d.active);
+        if (!target) {
+          errors.push("Diretriz para revogar não encontrada.");
+          break;
+        }
+        state = {
+          ...state,
+          directives: state.directives.map((d) =>
+            d.id === target.id ? { ...d, active: false } : d,
+          ),
+        };
+        notes.push(`Diretriz revogada: ${target.title}`);
+        break;
+      }
+      case "add_recurring_flow": {
+        const flow: RecurringCashflow = {
+          id: uid("flow"),
+          title: action.title,
+          description: action.description,
+          category: action.category,
+          monthlyAmountUsd: Math.round(action.monthlyAmountUsd),
+          account: action.account,
+          divisionId: action.divisionId,
+          remainingMonths: action.durationMonths ?? null,
+          createdBy: ctx.requestedBy,
+          startedAt: { ...state.calendar },
+          active: true,
+        };
+        state = { ...state, recurringFlows: [flow, ...state.recurringFlows].slice(0, 40) };
+        notes.push(
+          `Contrato mensal ativo: ${flow.title} (${flow.monthlyAmountUsd >= 0 ? "+" : ""}${formatUsdCompact(flow.monthlyAmountUsd)}/mês)`,
+        );
+        break;
+      }
+      case "cancel_recurring_flow": {
+        const target = state.recurringFlows.find((f) => f.id === action.flowId && f.active);
+        if (!target) {
+          errors.push("Contrato recorrente para cancelar não encontrado.");
+          break;
+        }
+        state = {
+          ...state,
+          recurringFlows: state.recurringFlows.map((f) =>
+            f.id === target.id ? { ...f, active: false } : f,
+          ),
+        };
+        notes.push(`Contrato mensal encerrado: ${target.title}`);
+        break;
+      }
+      case "create_asset": {
+        const cost = Math.round(action.startupCostUsd);
+        const blocked = creditBlockMessage(state, cost, `Criar ${action.name}`);
+        if (blocked) {
+          errors.push(blocked);
+          break;
+        }
+        const already = state.acquisitions.some(
+          (a) => a.name.toLowerCase() === action.name.toLowerCase(),
+        );
+        if (already) {
+          errors.push(`Já existe um ativo chamado "${action.name}" na Space Group.`);
+          break;
+        }
+        const tx =
+          cost > 0
+            ? appendCashTransaction(state, {
+                title: `Capital inicial: ${action.name}`,
+                category: "Nova Marca/Empresa",
+                source: "asset-launch",
+                amountUsd: -cost,
+                divisionOrAsset: action.sector,
+              })
+            : { cashBalanceUsd: state.cashBalanceUsd, ledger: state.ledger };
+        const cleanSym = (
+          action.symbol ||
+          action.name
+            .replace(/[^a-zA-Z0-9]/g, "")
+            .toUpperCase()
+            .slice(0, 6) ||
+          "SPC"
+        ).toUpperCase();
+        const newAsset: AcquiredCompany = {
+          id: uid("brand"),
+          name: action.name,
+          symbol: cleanSym,
+          country: action.country,
+          sector: action.sector,
+          marketCapUsd: Math.round(action.initialValuationUsd),
+          priceUsd: null,
+          ownershipPercent: 100,
+          acquiredAt: new Date().toISOString(),
+          paidValuationUsd: cost > 0 ? cost : Math.round(action.initialValuationUsd),
+          isPrivate: true,
+          isProprietaryBrand: true,
+          category: "own-brand",
+          notes: action.notes ?? `Criada sob ordem executiva via ${ctx.requestedBy}.`,
+          source: "proprietary-brand",
+          originalGlobalRank: null,
+        };
+        state = {
+          ...state,
+          cashBalanceUsd: tx.cashBalanceUsd,
+          ledger: tx.ledger,
+          acquisitions: [...state.acquisitions, newAsset],
+          lastValuation: null,
+        };
+        notes.push(
+          `Nova empresa criada: ${newAsset.name} (${formatUsdCompact(newAsset.marketCapUsd)}${cost > 0 ? `, investimento inicial -${formatUsdCompact(cost)}` : ""})`,
+        );
+        break;
+      }
+      case "update_asset": {
+        const needle = action.assetNameOrId.toLowerCase();
+        const idx = state.acquisitions.findIndex(
+          (a) =>
+            a.id.toLowerCase() === needle ||
+            a.name.toLowerCase() === needle ||
+            a.symbol.toLowerCase() === needle,
+        );
+        if (idx < 0) {
+          errors.push(`Ativo "${action.assetNameOrId}" não encontrado no portfólio.`);
+          break;
+        }
+        const existing = state.acquisitions[idx]!;
+        if (action.closeAsset) {
+          const proceeds = Math.round(action.closeProceedsUsd ?? 0);
+          const tx =
+            proceeds > 0
+              ? appendCashTransaction(state, {
+                  title: `Encerramento/venda: ${existing.name}`,
+                  category: "Desinvestimento",
+                  source: "divestment",
+                  amountUsd: proceeds,
+                  divisionOrAsset: existing.sector,
+                })
+              : { cashBalanceUsd: state.cashBalanceUsd, ledger: state.ledger };
+          state = {
+            ...state,
+            cashBalanceUsd: tx.cashBalanceUsd,
+            ledger: tx.ledger,
+            acquisitions: state.acquisitions.filter((_, i) => i !== idx),
+            lastValuation: null,
+          };
+          notes.push(
+            `Ativo encerrado/removido: ${existing.name}${proceeds > 0 ? ` (+${formatUsdCompact(proceeds)})` : ""}`,
+          );
+        } else {
+          const updated: AcquiredCompany = {
+            ...existing,
+            name: action.newName ?? existing.name,
+            marketCapUsd:
+              action.newMarketCapUsd !== undefined
+                ? Math.round(action.newMarketCapUsd)
+                : existing.marketCapUsd,
+            notes: action.newNotes ?? existing.notes,
+          };
+          const nextAcqs = [...state.acquisitions];
+          nextAcqs[idx] = updated;
+          state = { ...state, acquisitions: nextAcqs, lastValuation: null };
+          notes.push(`Ativo atualizado: ${updated.name}`);
+        }
+        break;
+      }
+      case "record_fact": {
+        const dup = state.worldFacts.some(
+          (f) => f.title.toLowerCase() === action.title.toLowerCase(),
+        );
+        if (dup) break;
+        const fact: WorldFact = {
+          id: uid("fact"),
+          category: action.category,
+          title: action.title,
+          detail: action.detail,
+          createdBy: ctx.requestedBy,
+          simDate: { ...state.calendar },
+          pinned: action.pinned,
+        };
+        state = { ...state, worldFacts: [fact, ...state.worldFacts].slice(0, 50) };
+        notes.push(`Memória registrada: ${fact.title}`);
+        break;
+      }
+      case "remove_fact": {
+        const exists = state.worldFacts.some((f) => f.id === action.factId);
+        if (!exists) break;
+        state = {
+          ...state,
+          worldFacts: state.worldFacts.filter((f) => f.id !== action.factId),
+        };
+        notes.push("Fato removido da memória do mundo.");
+        break;
+      }
+      case "adjust_relationship": {
+        state = {
+          ...state,
+          relationships: adjustRelationships(state.relationships, {
+            sofiaMood: action.sofiaMoodDelta,
+            axionLoyalty: action.axionLoyaltyDelta,
+            boardConfidence: action.boardConfidenceDelta,
+          }),
+        };
+        break;
+      }
     }
   }
 
@@ -667,7 +1005,15 @@ export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): Tic
 export function buildLifeContext(
   state: Pick<
     EmpireState,
-    "projects" | "personal" | "finance" | "cashBalanceUsd" | "pendingConsequences"
+    | "projects"
+    | "personal"
+    | "finance"
+    | "cashBalanceUsd"
+    | "pendingConsequences"
+    | "directives"
+    | "recurringFlows"
+    | "worldFacts"
+    | "relationships"
   >,
 ): string {
   const building = state.projects.filter((p) => p.status === "building");
@@ -675,6 +1021,8 @@ export function buildLifeContext(
   const lines: string[] = [];
   lines.push("SAÚDE FINANCEIRA DA SPACE GROUP:");
   lines.push(buildFinanceSummary(state));
+  lines.push("");
+  lines.push(buildPrimitivesPromptContext(state));
   if (state.pendingConsequences.length > 0) {
     lines.push("Desdobramentos já agendados no futuro:");
     for (const p of state.pendingConsequences.slice(0, 5)) {
@@ -713,7 +1061,7 @@ export function buildLifeContext(
         .join(", ")}`,
     );
   }
-  return lines.join("\n");
+  return lines.join("\n").slice(0, 6200);
 }
 
 const PROJECT_UPKEEP_MONTHLY_RATIO = 0.0025;

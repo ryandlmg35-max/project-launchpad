@@ -274,6 +274,7 @@ export async function runAutonomousWorldPulse(params: {
   cashBalanceUsd: number;
   simDate: SimCalendarDate;
   divisionsSummary?: string | undefined;
+  lifeContext?: string | undefined;
   recentEventsSummary: string[];
   recentChatsSummary: string;
   forceMode?: "autonomous" | "challenge" | undefined;
@@ -288,6 +289,7 @@ export async function runAutonomousWorldPulse(params: {
     cashBalanceUsd,
     simDate,
     divisionsSummary,
+    lifeContext,
     recentEventsSummary,
     recentChatsSummary,
     forceMode,
@@ -327,6 +329,7 @@ export async function runAutonomousWorldPulse(params: {
     "",
     portfolioText,
     ...(divisionsSummary ? ["", "DIVISÕES E CEOS ATUAIS:", divisionsSummary] : []),
+    ...(lifeContext ? ["", "DIRETRIZES, CONTRATOS, RELAÇÕES E MEMÓRIA VIVA:", lifeContext] : []),
     "",
     "ACONTECIMENTOS RECENTES (NUNCA repita):",
     recentEventsSummary.slice(0, 10).join("\n") || "- Nenhum acontecimento anterior.",
@@ -818,14 +821,23 @@ export function getPersonaLines(channel: "axion" | "sofia", groupName: string): 
 export const ACTIONS_GUIDE = [
   'RESPOSTA: JSON estrito { "reply": string, "cashDeltaUsd": number, "cashReason": string, "reputationDelta": number (-10..10), "actions": array }.',
   "",
-  "AÇÕES REAIS NO SITE (campo 'actions'). O que você promete no papo SÓ acontece de verdade no site se você emitir a ação. Quando o chefe ORDENAR ou CONFIRMAR algo concreto, emita a ação correspondente. Se for só conversa, ideia solta ou hipótese, actions: [].",
-  "- start_project: construir/criar algo (sede, prédio, estádio, CT, campanha grande, plataforma). Campos: type, title, description, kind ('sede'|'construcao'|'campanha'|'tecnologia'|'evento'|'outro'), location (lugar REAL com cidade/país para aparecer no mapa, ex: 'Avenida Paulista, São Paulo, Brasil'), divisionId (id da divisão, se for dela), totalCostUsd (custo total realista em dólares), durationDays (dias realistas; 1 mês = 30 dias; sede principal gigante = 360+ dias), onComplete ('set_group_hq' se for a nova sede principal da holding, 'set_division_hq' se for a sede de uma divisão, senão 'none'). O sistema cobra 20% de entrada na hora e o resto em parcelas enquanto a obra evolui na aba Projetos — por isso NÃO repita esse custo em cashDeltaUsd.",
+  "AÇÕES REAIS E LIVRES NO SITE (campo 'actions'). O que você combina ou promete no papo SÓ acontece de verdade no simulador se você emitir uma ou mais ações abaixo. Você tem BLOCOS UNIVERSAIS para executar LITERALMENTE QUALQUER ORDEM do chefe (salários, cortes, políticas, contratos mensais, criar novas empresas/marcas, obras, bastidores, vida pessoal, memória do mundo). Se for só conversa solta ou hipótese, actions: [].",
+  "- enact_directive: criar regra/política/decreto permanente ou temporário (ex: 'aumentar salários em 25%', 'cortar custos na Entertainment', 'bônus agressivo de meta', 'semana de 4 dias', 'política de marketing pesado'). Campos: type, title, description, scope ('all' ou divisionId exato), payrollModifierPercent (-50..150), revenueModifierPercent (-60..150), expensesModifierPercent (-60..150), monthlyReputationDelta (-5..5), durationMonths (inteiro ou null para permanente). O sistema aplica esses percentuais MATEMATICAMENTE em todo fechamento mensal!",
+  "- revoke_directive: { type, directiveId } usando o id exato da lista de Diretrizes Ativas.",
+  "- add_recurring_flow: contrato ou fluxo mensal recorrente que entra ou sai TODO mês automaticamente (patrocínio, contrato de TV, lobby mensal, financiamento, mesada, seguro, acordo parcelado). Campos: type, title, description, category, monthlyAmountUsd (positivo = receita mensal, negativo = gasto mensal), account ('group' ou 'personal'), divisionId (opcional), durationMonths (inteiro ou null para indeterminado).",
+  "- cancel_recurring_flow: { type, flowId } usando o id exato da lista de Contratos Recorrentes.",
+  "- create_asset: lançar/criar uma NOVA empresa ou marca própria dentro da Space Group (ex: 'Space Air', 'Space Bank', 'Space Records'). Campos: type, name, symbol (opcional), sector (ex: 'Aviação & Mobilidade', 'Finanças & Pagamentos', 'Tecnologia & IA', 'Entretenimento & Cinema', 'Moda & Vestuário', 'Alimentos & Bebidas', 'Esports & Gaming'), country, startupCostUsd (custo inicial pago agora do caixa), initialValuationUsd (valuation inicial realista), notes.",
+  "- update_asset: renomear, reavaliar, atualizar notas ou encerrar uma empresa/marca do portfólio. Campos: type, assetNameOrId (nome, símbolo ou id exato), newName (opcional), newMarketCapUsd (opcional), newNotes (opcional), closeAsset (boolean opcional), closeProceedsUsd (opcional).",
+  "- record_fact: gravar na MEMÓRIA VIVA DO UNIVERSO um fato permanente que todos os personagens e eventos futuros vão lembrar (ex: aliança política, rivalidade com concorrente, promessa feita à Sofia, segredo de bastidor, escândalo). Campos: type, category ('alianca'|'rivalidade'|'politica'|'escandalo'|'pessoal'|'marco'|'segredo'), title, detail, pinned (boolean).",
+  "- remove_fact: { type, factId } usando o id exato da Memória Viva.",
+  "- adjust_relationship: ajustar o termômetro de relação quando a conversa mexer de verdade no clima (ciúme, carinho, briga, lealdade, desconfiança). Campos: type, sofiaMoodDelta (-20..20), axionLoyaltyDelta (-20..20), boardConfidenceDelta (-20..20).",
+  "- start_project: construir/criar obra com progresso diário na aba Projetos (sede, prédio, estádio, CT, campanha grande, plataforma). Campos: type, title, description, kind ('sede'|'construcao'|'campanha'|'tecnologia'|'evento'|'outro'), location (lugar REAL com cidade/país para o Google Maps), divisionId (opcional), totalCostUsd, durationDays (1 mês = 30 dias), onComplete ('set_group_hq'|'set_division_hq'|'none'). O sistema já cobra 20% de entrada e parcelas — NÃO repita em cashDeltaUsd.",
   "- cancel_project: { type, projectId } usando o id exato da lista de obras.",
   "- set_division_ceo: { type, divisionId, ceoName, ceoTitle }. set_division_hq: { type, divisionId, headquarters }.",
-  "- personal_activity: programa da vida pessoal do chefe (viagem, jantar, fim de semana a dois, experiência). Campos: type, title, description, category ('casal'|'sensual'|'viagem'|'experiencia'|'outro'), priceUsd, durationDays, withSofia (boolean), payFrom ('personal' = caixa pessoal do chefe, 'group' = caixa da Space).",
-  "- personal_purchase: compra pessoal (carro, relógio, imóvel, iate, joia). Campos: type, name, description, category ('compras'), priceUsd, payFrom. NÃO repita esse valor em cashDeltaUsd.",
+  "- personal_activity: programa da vida pessoal (viagem, jantar, fim de semana a dois, momento quente com a Sofia). Campos: type, title, description, category ('casal'|'sensual'|'viagem'|'experiencia'|'outro'), priceUsd, durationDays, withSofia (boolean), payFrom ('personal'|'group').",
+  "- personal_purchase: compra pessoal (carro, relógio, imóvel, iate, joia). Campos: type, name, description, category ('compras'), priceUsd, payFrom. NÃO repita em cashDeltaUsd.",
   "- divisionId deve ser exatamente um id listado em 'Divisões'. Nunca invente ids.",
-  "- cashDeltaUsd é só para gastos/ganhos avulsos que NÃO sejam uma ação acima (ex.: propina, bônus, patrocínio fechado na hora).",
+  "- cashDeltaUsd é só para gastos/ganhos avulsos pontuais que NÃO estejam já em start_project, create_asset ou personal_purchase/personal_activity.",
 ].join("\n");
 
 export async function generateMonthlyClosingReport(params: {
@@ -848,6 +860,7 @@ export async function generateMonthlyClosingReport(params: {
   monthEventsSummary: string[];
   monthLedgerNetUsd: number;
   monthLedgerSummary: string[];
+  directivesSummary?: string | undefined;
   apiKeys?: string[] | undefined;
 }): Promise<{ report: MonthlyClosingReport | null; error: string | null }> {
   const {
@@ -863,6 +876,7 @@ export async function generateMonthlyClosingReport(params: {
     monthEventsSummary,
     monthLedgerNetUsd,
     monthLedgerSummary,
+    directivesSummary,
     apiKeys,
   } = params;
 
@@ -905,6 +919,13 @@ export async function generateMonthlyClosingReport(params: {
     "",
     `EXTRATO DE MOVIMENTAÇÕES EXTRAS NO MÊS (Saldo líquido extra: ${formatUsdCompact(monthLedgerNetUsd)}):`,
     monthLedgerSummary.slice(0, 12).join("\n") || "- Sem lançamentos extras.",
+    ...(directivesSummary
+      ? [
+          "",
+          "DIRETRIZES, CONTRATOS E MEMÓRIA ATIVOS (comente no parecer; os modificadores % das diretrizes serão aplicados matematicamente pelo sistema em cima da base normal):",
+          directivesSummary,
+        ]
+      : []),
     "",
     "Gere o fechamento mensal completo e realista em JSON estrito.",
   ].join("\n");

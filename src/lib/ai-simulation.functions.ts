@@ -121,6 +121,7 @@ export const triggerWorldPulse = createServerFn({ method: "POST" })
         cashBalanceUsd: z.number().finite(),
         simDate: SimDateSchema,
         divisionsSummary: z.string().max(2500).optional(),
+        lifeContext: z.string().max(6500).optional(),
         recentEventsSummary: z.array(z.string()).max(20),
         recentChatsSummary: z.string().max(2500).default(""),
         forceMode: z.enum(["autonomous", "challenge"]).optional(),
@@ -180,7 +181,7 @@ export const chatWithBoardroom = createServerFn({ method: "POST" })
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
-        lifeContext: z.string().max(4000).optional(),
+        lifeContext: z.string().max(6500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -216,7 +217,7 @@ export const chatWithExecutiveContact = createServerFn({ method: "POST" })
           .max(30),
         userMessage: z.string().trim().min(1).max(1400),
         divisionsSummary: z.string().max(2500).optional(),
-        lifeContext: z.string().max(4000).optional(),
+        lifeContext: z.string().max(6500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -253,6 +254,7 @@ export const generateMonthlyClosing = createServerFn({ method: "POST" })
         monthEventsSummary: z.array(z.string()).max(30),
         monthLedgerNetUsd: z.number().finite(),
         monthLedgerSummary: z.array(z.string()).max(30),
+        directivesSummary: z.string().max(4500).optional(),
         apiKeys: ApiKeysSchema,
       })
       .parse(d),
@@ -303,7 +305,7 @@ export const characterInitiative = createServerFn({ method: "POST" })
           )
           .max(30),
         divisionsSummary: z.string().max(2500).optional(),
-        lifeContext: z.string().max(4000).optional(),
+        lifeContext: z.string().max(6500).optional(),
         secondsSinceUserSpoke: z.number().finite().min(0),
         apiKeys: ApiKeysSchema,
       })
@@ -348,6 +350,8 @@ export const evaluateConsequence = createServerFn({ method: "POST" })
             "event_ignored",
             "finance",
             "follow_up",
+            "directive",
+            "asset_change",
             "other",
           ]),
           title: z.string().min(2).max(300),
@@ -364,7 +368,7 @@ export const evaluateConsequence = createServerFn({ method: "POST" })
         simDate: SimDateSchema,
         financeSummary: z.string().max(1500),
         divisionsSummary: z.string().max(2500).optional(),
-        lifeContext: z.string().max(4000).optional(),
+        lifeContext: z.string().max(6500).optional(),
         recentConsequences: z.array(z.string().max(300)).max(8),
         apiKeys: ApiKeysSchema,
       })

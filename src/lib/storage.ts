@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { createInitialFinance } from "./finance";
 import { createInitialPersonalLife } from "./game-actions";
+import { createInitialRelationships } from "./primitives";
 import type {
   AcquiredCompany,
   EmpireState,
   FinanceHealth,
   PersonalLife,
+  RelationshipMeters,
   SpaceCoreConfig,
 } from "./types";
 
@@ -287,6 +289,10 @@ export function createInitialEmpireState(): EmpireState {
     finance: createInitialFinance(),
     consequenceLog: [],
     pendingConsequences: [],
+    directives: [],
+    recurringFlows: [],
+    worldFacts: [],
+    relationships: createInitialRelationships(),
     gameOver: null,
     history: [
       {
@@ -322,7 +328,7 @@ const EmpireStateSchema = z.object({
   lastValuation: z.any().nullable().default(null),
   history: z.array(z.any()).default([]),
   reputationScore: z.number().finite().min(0).max(100).default(84),
-  eventImpactPercent: z.number().finite().min(-35).max(35).default(0),
+  eventImpactPercent: z.number().finite().min(-45).max(45).default(0),
   events: z.array(z.any()).default([]),
   boardMessages: z.array(z.any()).default([]),
   axionMessages: z.array(z.any()).optional(),
@@ -354,6 +360,10 @@ const EmpireStateSchema = z.object({
   finance: z.any().nullable().optional(),
   consequenceLog: z.array(z.any()).default([]),
   pendingConsequences: z.array(z.any()).default([]),
+  directives: z.array(z.any()).default([]),
+  recurringFlows: z.array(z.any()).default([]),
+  worldFacts: z.array(z.any()).default([]),
+  relationships: z.any().nullable().optional(),
   gameOver: z.any().nullable().optional(),
 });
 
@@ -387,6 +397,21 @@ function normalizePersonal(value: unknown): PersonalLife {
   };
 }
 
+function normalizeRelationships(value: unknown): RelationshipMeters {
+  const base = createInitialRelationships();
+  if (!value || typeof value !== "object") return base;
+  const v = value as Partial<RelationshipMeters>;
+  const clampNum = (x: unknown, fallback: number) =>
+    typeof x === "number" && Number.isFinite(x)
+      ? Math.min(100, Math.max(0, Math.round(x)))
+      : fallback;
+  return {
+    sofiaMood: clampNum(v.sofiaMood, base.sofiaMood),
+    axionLoyalty: clampNum(v.axionLoyalty, base.axionLoyalty),
+    boardConfidence: clampNum(v.boardConfidence, base.boardConfidence),
+  };
+}
+
 function finalizeParsedState(data: z.infer<typeof EmpireStateSchema>): EmpireState {
   const base = data as unknown as EmpireState;
   return {
@@ -399,6 +424,10 @@ function finalizeParsedState(data: z.infer<typeof EmpireStateSchema>): EmpireSta
     finance: normalizeFinance(data.finance),
     consequenceLog: Array.isArray(base.consequenceLog) ? base.consequenceLog : [],
     pendingConsequences: Array.isArray(base.pendingConsequences) ? base.pendingConsequences : [],
+    directives: Array.isArray(base.directives) ? base.directives : [],
+    recurringFlows: Array.isArray(base.recurringFlows) ? base.recurringFlows : [],
+    worldFacts: Array.isArray(base.worldFacts) ? base.worldFacts : [],
+    relationships: normalizeRelationships(data.relationships),
     gameOver: data.gameOver && typeof data.gameOver === "object" ? data.gameOver : null,
   };
 }

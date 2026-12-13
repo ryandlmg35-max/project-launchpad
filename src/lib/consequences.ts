@@ -1,7 +1,15 @@
 import { simDateToOrdinal, addSimDays } from "./calendar";
 import { appendCashTransaction } from "./economy";
 import type { ConsequenceRequest } from "./finance";
-import type { ConsequenceRecord, EmpireState, PendingConsequence } from "./types";
+import { adjustRelationships } from "./primitives";
+import type {
+  ConsequenceRecord,
+  EmpireState,
+  PendingConsequence,
+  RelationshipMeters,
+  WorldFact,
+  WorldFactCategory,
+} from "./types";
 
 export interface ConsequenceResult {
   headline: string;
@@ -11,6 +19,8 @@ export interface ConsequenceResult {
   valuationDeltaPercent: number;
   followUps: Array<{ inDays: number; description: string }>;
   reaction: { channel: "axion" | "sofia"; content: string } | null;
+  newFact?: { category: WorldFactCategory; title: string; detail: string } | null | undefined;
+  relationshipDelta?: Partial<RelationshipMeters> | null | undefined;
 }
 
 const MAX_PENDING = 15;
@@ -74,6 +84,22 @@ export function applyConsequenceResult(
     else nextSofia.push(msg);
   }
 
+  const nextFacts: WorldFact[] = [...prev.worldFacts];
+  if (
+    res.newFact &&
+    !nextFacts.some((f) => f.title.toLowerCase() === res.newFact!.title.toLowerCase())
+  ) {
+    nextFacts.unshift({
+      id: `fact-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      category: res.newFact.category,
+      title: res.newFact.title,
+      detail: res.newFact.detail,
+      createdBy: "Motor de Consequências",
+      simDate: { ...prev.calendar },
+      pinned: false,
+    });
+  }
+
   return {
     ...prev,
     cashBalanceUsd: tx.cashBalanceUsd,
@@ -87,6 +113,10 @@ export function applyConsequenceResult(
     pendingConsequences: [...prev.pendingConsequences, ...newPending]
       .sort((a, b) => a.dueOrdinal - b.dueOrdinal)
       .slice(0, MAX_PENDING),
+    worldFacts: nextFacts.slice(0, 50),
+    relationships: res.relationshipDelta
+      ? adjustRelationships(prev.relationships, res.relationshipDelta)
+      : prev.relationships,
     axionMessages: nextAxion.slice(-35),
     sofiaMessages: nextSofia.slice(-35),
   };

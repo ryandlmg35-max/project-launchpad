@@ -58,6 +58,8 @@ const SOURCE_LABELS: Record<TransactionSource, string> = {
   consequence: "Consequência",
   interest: "Juros da dívida",
   liquidation: "Liquidação forçada",
+  recurring: "Contrato Mensal",
+  "asset-launch": "Nova Marca/Empresa",
 };
 
 export function TreasuryPanel({

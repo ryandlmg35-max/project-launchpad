@@ -1,4 +1,5 @@
 import { AlertTriangle, ShieldAlert, TrendingDown, TrendingUp } from "lucide-react";
+import { DecreesMemorySection } from "@/components/space/DecreesMemorySection";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { formatSimDate } from "@/lib/calendar";
@@ -9,9 +10,21 @@ import type { ConsequenceRecord, EmpireState } from "@/lib/types";
 interface FinanceHealthPanelProps {
   empire: Pick<
     EmpireState,
-    "cashBalanceUsd" | "finance" | "pendingConsequences" | "consequenceLog" | "projects"
+    | "cashBalanceUsd"
+    | "finance"
+    | "pendingConsequences"
+    | "consequenceLog"
+    | "projects"
+    | "directives"
+    | "recurringFlows"
+    | "worldFacts"
+    | "relationships"
   >;
   isEvaluating: boolean;
+  onRevokeDirective: (id: string) => void;
+  onCancelFlow: (id: string) => void;
+  onTogglePinFact: (id: string) => void;
+  onRemoveFact: (id: string) => void;
 }
 
 const RATING_STYLE: Record<string, string> = {
@@ -61,7 +74,14 @@ function RecordRow({ r }: { r: ConsequenceRecord }) {
   );
 }
 
-export function FinanceHealthPanel({ empire, isEvaluating }: FinanceHealthPanelProps) {
+export function FinanceHealthPanel({
+  empire,
+  isEvaluating,
+  onRevokeDirective,
+  onCancelFlow,
+  onTogglePinFact,
+  onRemoveFact,
+}: FinanceHealthPanelProps) {
   const { finance, cashBalanceUsd } = empire;
   const limit = Math.max(1, finance.creditLimitUsd);
   const usedPct = cashBalanceUsd >= 0 ? 0 : Math.min(100, (-cashBalanceUsd / limit) * 100);
@@ -73,6 +93,17 @@ export function FinanceHealthPanel({ empire, isEvaluating }: FinanceHealthPanelP
 
   return (
     <div className="space-y-5">
+      <DecreesMemorySection
+        directives={empire.directives}
+        recurringFlows={empire.recurringFlows}
+        worldFacts={empire.worldFacts}
+        relationships={empire.relationships}
+        onRevokeDirective={onRevokeDirective}
+        onCancelFlow={onCancelFlow}
+        onTogglePinFact={onTogglePinFact}
+        onRemoveFact={onRemoveFact}
+      />
+
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-border bg-card/80 p-4">
           <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-primary">
