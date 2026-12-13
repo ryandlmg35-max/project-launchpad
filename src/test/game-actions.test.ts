@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { addSimDays } from "@/lib/calendar";
 import {
   applyGameActions,
+  buyPersonalAsset,
   parseGameActions,
+  sellPersonalAsset,
   startProject,
   tickWorldDay,
   transferGroupToPersonal,
 } from "@/lib/game-actions";
+import { normalizePhotoQuery } from "@/lib/lifestyle-shop.server";
 import { createInitialEmpireState } from "@/lib/storage";
 
 const defaults = {
@@ -97,5 +100,32 @@ describe("game actions", () => {
     const res = transferGroupToPersonal(s0, 1_000_000);
     expect(res.state.cashBalanceUsd).toBe(s0.cashBalanceUsd - 1_000_000);
     expect(res.state.personal.cashUsd).toBe(s0.personal.cashUsd + 1_000_000);
+  });
+
+  it("preserves photo URL on personal asset purchase, sells at 78%, and normalizes photo queries", () => {
+    const s0 = createInitialEmpireState();
+    const bought = buyPersonalAsset(s0, {
+      name: "Bugatti W16 Mistral (Chassis Exclusivo)",
+      description: "Roadster W16",
+      category: "compras",
+      priceUsd: 5_000_000,
+      payFrom: "personal",
+      imageUrl: "https://upload.wikimedia.org/example-mistral.jpg",
+    });
+    expect(bought.error).toBeNull();
+    const asset = bought.state.personal.assets[0]!;
+    expect(asset.imageUrl).toBe("https://upload.wikimedia.org/example-mistral.jpg");
+
+    const sold = sellPersonalAsset(bought.state, asset.id);
+    expect(sold.error).toBeNull();
+    expect(sold.state.personal.assets).toHaveLength(0);
+    expect(sold.state.personal.cashUsd).toBe(s0.personal.cashUsd - 5_000_000 + 3_900_000);
+
+    expect(normalizePhotoQuery("Bugatti W16 Mistral (Chassis Exclusivo)")).toBe(
+      "Bugatti W16 Mistral",
+    );
+    expect(normalizePhotoQuery("Penthouse Triplex no 220 Central Park South, NY")).toBe(
+      "220 Central Park South, NY",
+    );
   });
 });

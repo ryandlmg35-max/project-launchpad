@@ -432,6 +432,8 @@ export interface PersonalIdea {
   durationDays: number;
   withSofia: boolean;
   generatedAt: string;
+  imageUrl?: string | undefined;
+  imageQuery?: string | undefined;
 }
 
 export interface PersonalAsset {
@@ -441,6 +443,7 @@ export interface PersonalAsset {
   description: string;
   priceUsd: number;
   acquiredAt: SimCalendarDate;
+  imageUrl?: string | undefined;
 }
 
 export interface PersonalActivity {

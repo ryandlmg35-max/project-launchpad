@@ -6,6 +6,7 @@ import {
   generatePersonalIdeasAi,
   runCharacterInitiative,
 } from "./ai-life.server";
+import { resolveBatchAssetPhotos, searchAnythingToBuyAi } from "./lifestyle-shop.server";
 import {
   generateMonthlyClosingReport,
   resolveCorporateEvent,
@@ -376,4 +377,42 @@ export const evaluateConsequence = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     return evaluateConsequenceAi(data);
+  });
+
+export const searchPersonalMarket = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        query: z.string().trim().min(2).max(200),
+        core: SpaceCoreSchema,
+        simDate: SimDateSchema,
+        personalCashUsd: z.number().finite(),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return searchAnythingToBuyAi(data);
+  });
+
+export const resolvePersonalPhotos = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        items: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().min(1).max(160),
+              description: z.string().max(400).optional(),
+            }),
+          )
+          .max(12),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const photos = await resolveBatchAssetPhotos(data.items, data.apiKeys);
+    return { photos };
   });

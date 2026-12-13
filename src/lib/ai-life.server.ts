@@ -9,6 +9,7 @@ import { formatSimDate } from "./calendar";
 import type { ConsequenceResult } from "./consequences";
 import type { ConsequenceRequest } from "./finance";
 import { parseGameActions, PERSONAL_CATEGORIES, type GameAction } from "./game-actions";
+import { resolveRealPhotoUrl } from "./lifestyle-shop.server";
 import { WORLD_FACT_CATEGORIES } from "./primitives";
 import type {
   AcquiredCompany,
@@ -201,6 +202,10 @@ const IdeasSchema = z.object({
           .finite()
           .transform((v) => Math.min(120, Math.max(0, Math.round(v)))),
         withSofia: z.boolean().catch(false),
+        imageQuery: z
+          .string()
+          .transform((v) => v.slice(0, 100))
+          .optional(),
       }),
     )
     .min(1)
@@ -222,7 +227,8 @@ export async function generatePersonalIdeasAi(params: {
     "Use lugares, marcas e preços REAIS e coerentes com o mundo real e com o patrimônio dele. Preços em dólares, realistas (um jantar pode custar milhares; um iate, dezenas de milhões). durationDays = quantos dias o programa dura (compra imediata de um bem = 0).",
     "Varie bastante as categorias e os preços (do pequeno luxo ao absurdo). Não repita o que ele já fez ou comprou. Considere o clima do casal nas conversas recentes.",
     "category deve ser: 'casal' | 'sensual' | 'compras' | 'viagem' | 'experiencia' | 'outro'.",
-    'Responda ESTRITAMENTE em JSON: { "ideas": [ { "category", "title", "description", "priceUsd": number, "durationDays": number, "withSofia": boolean } ] }.',
+    "Para CADA ideia, inclua também 'imageQuery': termo curto em INGLÊS do objeto, marca ou destino real para buscar uma foto real (ex.: 'Bugatti Tourbillon', 'Amalfi Coast luxury yacht', 'Audemars Piguet Royal Oak').",
+    'Responda ESTRITAMENTE em JSON: { "ideas": [ { "category", "title", "description", "priceUsd": number, "durationDays": number, "withSofia": boolean, "imageQuery": string } ] }.',
   ].join("\n");
 
   const userPrompt = [
@@ -266,17 +272,25 @@ export async function generatePersonalIdeasAi(params: {
     };
   }
   const now = new Date().toISOString();
+  const ideas = await Promise.all(
+    parsed.data.ideas.map(async (i, idx) => {
+      const imageUrl = await resolveRealPhotoUrl(i.imageQuery ?? i.title, i.title);
+      return {
+        id: `idea-${Date.now()}-${idx}-${Math.floor(Math.random() * 9999)}`,
+        category: i.category,
+        title: i.title,
+        description: i.description,
+        priceUsd: Math.round(i.priceUsd),
+        durationDays: i.durationDays,
+        withSofia: i.withSofia,
+        generatedAt: now,
+        imageUrl: imageUrl ?? undefined,
+        imageQuery: i.imageQuery,
+      };
+    }),
+  );
   return {
-    ideas: parsed.data.ideas.map((i, idx) => ({
-      id: `idea-${Date.now()}-${idx}-${Math.floor(Math.random() * 9999)}`,
-      category: i.category,
-      title: i.title,
-      description: i.description,
-      priceUsd: Math.round(i.priceUsd),
-      durationDays: i.durationDays,
-      withSofia: i.withSofia,
-      generatedAt: now,
-    })),
+    ideas,
     error: null,
     aiMeta: aiRes.meta,
   };

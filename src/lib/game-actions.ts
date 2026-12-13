@@ -411,6 +411,7 @@ export function buyPersonalAsset(
     category: PersonalCategory;
     priceUsd: number;
     payFrom: "personal" | "group";
+    imageUrl?: string | undefined;
   },
 ): { state: EmpireState; note: string | null; error: string | null } {
   const paid = spendPersonal(prev, input.payFrom, `Compra: ${input.name}`, input.priceUsd);
@@ -422,6 +423,7 @@ export function buyPersonalAsset(
     description: input.description.trim(),
     priceUsd: Math.round(input.priceUsd),
     acquiredAt: { ...prev.calendar },
+    imageUrl: input.imageUrl,
   };
   return {
     state: {
@@ -432,6 +434,32 @@ export function buyPersonalAsset(
       },
     },
     note: `Comprado: ${asset.name} — ${formatUsdCompact(asset.priceUsd)}`,
+    error: null,
+  };
+}
+
+export function sellPersonalAsset(
+  prev: EmpireState,
+  assetId: string,
+): { state: EmpireState; note: string | null; error: string | null } {
+  const target = prev.personal.assets.find((a) => a.id === assetId);
+  if (!target) return { state: prev, note: null, error: "Bem não encontrado." };
+  const proceeds = Math.round(target.priceUsd * 0.78);
+  const nextPersonal = appendPersonalTransaction(
+    prev.personal,
+    prev.calendar,
+    `Venda pessoal: ${target.name}`,
+    proceeds,
+  );
+  return {
+    state: {
+      ...prev,
+      personal: {
+        ...nextPersonal,
+        assets: nextPersonal.assets.filter((a) => a.id !== assetId),
+      },
+    },
+    note: `Vendido: ${target.name} (+${formatUsdCompact(proceeds)} no caixa pessoal)`,
     error: null,
   };
 }
@@ -450,6 +478,7 @@ export function applyIdeaPurchase(
           category: idea.category,
           priceUsd: idea.priceUsd,
           payFrom,
+          imageUrl: idea.imageUrl,
         })
       : isActivity
         ? startPersonalActivity(prev, {

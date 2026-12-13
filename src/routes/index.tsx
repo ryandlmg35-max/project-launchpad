@@ -69,6 +69,8 @@ import {
   generatePersonalIdeas,
   getAiStatus,
   resolveEventDecision,
+  resolvePersonalPhotos,
+  searchPersonalMarket,
   triggerWorldPulse,
 } from "@/lib/ai-simulation.functions";
 import { advanceSimDay, formatSimDate, startNextSimMonth } from "@/lib/calendar";
@@ -86,6 +88,7 @@ import {
   applyIdeaPurchase,
   applyMonthlyUpkeep,
   buildLifeContext,
+  sellPersonalAsset,
   tickWorldDay,
   transferGroupToPersonal,
   type DivisionDefaults,
@@ -201,6 +204,10 @@ function SpaceGroupTerminal() {
     boardroom: false,
   });
   const [generatingIdeas, setGeneratingIdeas] = useState(false);
+  const [searchingMarket, setSearchingMarket] = useState(false);
+  const [marketSearchResults, setMarketSearchResults] = useState<PersonalIdea[]>([]);
+  const [lastMarketQuery, setLastMarketQuery] = useState("");
+  const [resolvingPhotos, setResolvingPhotos] = useState(false);
   const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
   const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
   const [resolvingEventId, setResolvingEventId] = useState<string | null>(null);
@@ -226,6 +233,8 @@ function SpaceGroupTerminal() {
   const lastAuditAttemptRef = useRef(0);
   const consequenceInFlightRef = useRef(false);
   const consequenceQueueRef = useRef<ConsequenceRequest[]>([]);
+  const triedPhotoIdsRef = useRef<Set<string>>(new Set());
+  const photoResolveInFlightRef = useRef(false);
   const aiAvailableRef = useRef(false);
   const uiRef = useRef<{ activeTab: string; activeChatChannel: ChatChannelId }>({
     activeTab: "divisions",
@@ -243,6 +252,8 @@ function SpaceGroupTerminal() {
   const callMonthlyClosing = useServerFn(generateMonthlyClosing);
   const callInitiative = useServerFn(characterInitiative);
   const callPersonalIdeas = useServerFn(generatePersonalIdeas);
+  const callSearchPersonalMarket = useServerFn(searchPersonalMarket);
+  const callResolvePersonalPhotos = useServerFn(resolvePersonalPhotos);
   const callConsequence = useServerFn(evaluateConsequence);
 
   useEffect(() => {
@@ -1821,6 +1832,7 @@ function SpaceGroupTerminal() {
       return;
     }
     setEmpire((prev) => applyIdeaPurchase(prev, idea, payFrom).state);
+    setMarketSearchResults((prev) => prev.filter((item) => item.id !== idea.id));
     toast.success(res.note ?? "Feito!");
     requestConsequence({
       kind: "personal_spend",
@@ -1834,6 +1846,122 @@ function SpaceGroupTerminal() {
         false,
       );
     }
+  };
+
+  const handleSearchPersonalMarket = async (query: string) => {
+    const snap = liveSnapshotRef.current;
+    setSearchingMarket(true);
+    setLastMarketQuery(query);
+    try {
+      const res = await callSearchPersonalMarket({
+        data: {
+          query,
+          core: snap.empire.core,
+          simDate: snap.empire.calendar,
+          personalCashUsd: snap.empire.personal.cashUsd,
+          apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
+        },
+      });
+      if (res.error || res.items.length === 0) {
+        toast.error(res.error ?? "Nenhum resultado encontrado para essa busca.");
+        return;
+      }
+      setMarketSearchResults(res.items);
+    } catch {
+      toast.error("Falha de rede ao pesquisar no mercado global.");
+    } finally {
+      setSearchingMarket(false);
+    }
+  };
+
+  const handleResolveMissingPhotos = useCallback(
+    async (forceAll = false) => {
+      if (photoResolveInFlightRef.current) return;
+      const snap = liveSnapshotRef.current;
+      const targets = snap.empire.personal.assets.filter((a) =>
+        forceAll ? true : !a.imageUrl && !triedPhotoIdsRef.current.has(a.id),
+      );
+      if (targets.length === 0) return;
+
+      photoResolveInFlightRef.current = true;
+      setResolvingPhotos(true);
+      for (const t of targets) triedPhotoIdsRef.current.add(t.id);
+
+      try {
+        const res = await callResolvePersonalPhotos({
+          data: {
+            items: targets.slice(0, 12).map((a) => ({
+              id: a.id,
+              name: a.name,
+              description: a.description,
+            })),
+            apiKeys: snap.apiKeys.length > 0 ? snap.apiKeys : undefined,
+          },
+        });
+        const entries = Object.entries(res.photos ?? {});
+        if (entries.length > 0) {
+          setEmpire((prev) => ({
+            ...prev,
+            personal: {
+              ...prev.personal,
+              assets: prev.personal.assets.map((a) =>
+                res.photos[a.id] ? { ...a, imageUrl: res.photos[a.id] } : a,
+              ),
+            },
+          }));
+          if (forceAll) {
+            toast.success(`${entries.length} foto(s) atualizada(s) na coleção.`);
+          }
+        } else if (forceAll) {
+          toast.info("Não encontramos fotos novas no momento.");
+        }
+      } catch {
+        if (forceAll) toast.error("Falha ao buscar fotos dos seus bens.");
+      } finally {
+        photoResolveInFlightRef.current = false;
+        setResolvingPhotos(false);
+      }
+    },
+    [callResolvePersonalPhotos],
+  );
+
+  useEffect(() => {
+    if (!hydrated || activeTab !== "life") return;
+    const hasUntriedMissing = empire.personal.assets.some(
+      (a) => !a.imageUrl && !triedPhotoIdsRef.current.has(a.id),
+    );
+    if (hasUntriedMissing) {
+      void handleResolveMissingPhotos(false);
+    }
+  }, [hydrated, activeTab, empire.personal.assets, handleResolveMissingPhotos]);
+
+  const handleSellPersonalAsset = (assetId: string) => {
+    const target = liveSnapshotRef.current.empire.personal.assets.find((a) => a.id === assetId);
+    const res = sellPersonalAsset(liveSnapshotRef.current.empire, assetId);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setEmpire((prev) => sellPersonalAsset(prev, assetId).state);
+    toast.success(res.note ?? "Bem vendido.");
+    if (target) {
+      requestConsequence({
+        kind: "personal_spend",
+        title: `Venda de bem pessoal: ${target.name}`,
+        details: `O fundador vendeu "${target.name}" (valor original ${formatUsdCompact(target.priceUsd)}) por ${formatUsdCompact(Math.round(target.priceUsd * 0.78))}.`,
+      });
+    }
+  };
+
+  const handleUpdateAssetPhoto = (assetId: string, imageUrl: string) => {
+    setEmpire((prev) => ({
+      ...prev,
+      personal: {
+        ...prev.personal,
+        assets: prev.personal.assets.map((a) => (a.id === assetId ? { ...a, imageUrl } : a)),
+      },
+    }));
+    toast.success("Foto do bem atualizada.");
   };
 
   const handleTransferToPersonal = (amountUsd: number) => {
@@ -2280,9 +2408,21 @@ function SpaceGroupTerminal() {
               personal={empire.personal}
               groupCashUsd={empire.cashBalanceUsd}
               generating={generatingIdeas}
+              searching={searchingMarket}
+              resolvingPhotos={resolvingPhotos}
+              searchResults={marketSearchResults}
+              lastSearchQuery={lastMarketQuery}
               aiAvailable={aiAvailable}
               onGenerateIdeas={(focus) => void handleGenerateIdeas(focus)}
+              onSearchMarket={(q) => void handleSearchPersonalMarket(q)}
+              onClearSearch={() => {
+                setMarketSearchResults([]);
+                setLastMarketQuery("");
+              }}
               onBuyIdea={handleBuyIdea}
+              onSellAsset={handleSellPersonalAsset}
+              onRefreshPhotos={() => void handleResolveMissingPhotos(true)}
+              onUpdateAssetPhoto={handleUpdateAssetPhoto}
               onTransfer={handleTransferToPersonal}
             />
           </TabsContent>
