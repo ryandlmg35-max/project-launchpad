@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addSimDays, formatSimDate } from "./calendar";
 import { appendCashTransaction, appendPersonalTransaction } from "./economy";
+import { buildFinanceSummary, creditBlockMessage, type ConsequenceRequest } from "./finance";
 import { formatUsdCompact } from "./format";
 import type {
   DivisionOverride,
@@ -112,6 +113,7 @@ export type DivisionDefaults = Record<
 export interface WorldTrigger {
   channel: "axion" | "sofia";
   text: string;
+  consequence?: ConsequenceRequest | undefined;
 }
 
 export function createInitialPersonalLife(): PersonalLife {
@@ -172,6 +174,8 @@ export function startProject(
   const durationDays = Math.max(1, Math.round(input.durationDays));
   const totalCostUsd = Math.round(input.totalCostUsd);
   const down = Math.round(totalCostUsd * PROJECT_DOWN_PAYMENT_RATIO);
+  const blocked = creditBlockMessage(prev, down, input.title);
+  if (blocked) return { state: prev, note: null, error: blocked };
   const project: EmpireProject = {
     id: uid("proj"),
     title: input.title.trim(),
@@ -218,6 +222,11 @@ function spendPersonal(
 ): { state: EmpireState; error: string | null } {
   const price = Math.round(priceUsd);
   if (price <= 0) return { state: prev, error: null };
+  // Splurging while the company is in debt costs public image.
+  const scandalRep =
+    prev.cashBalanceUsd < 0 && price >= 10_000_000
+      ? Math.max(0, prev.reputationScore - 2)
+      : prev.reputationScore;
   if (payFrom === "personal") {
     if (prev.personal.cashUsd < price) {
       return {
@@ -228,18 +237,29 @@ function spendPersonal(
     return {
       state: {
         ...prev,
+        reputationScore: scandalRep,
         personal: appendPersonalTransaction(prev.personal, prev.calendar, title, -price),
       },
       error: null,
     };
   }
+  const blocked = creditBlockMessage(prev, price, title);
+  if (blocked) return { state: prev, error: blocked };
   const tx = appendCashTransaction(prev, {
     title,
     category: "Vida pessoal do fundador",
     source: "personal",
     amountUsd: -price,
   });
-  return { state: { ...prev, cashBalanceUsd: tx.cashBalanceUsd, ledger: tx.ledger }, error: null };
+  return {
+    state: {
+      ...prev,
+      reputationScore: scandalRep,
+      cashBalanceUsd: tx.cashBalanceUsd,
+      ledger: tx.ledger,
+    },
+    error: null,
+  };
 }
 
 export function startPersonalActivity(
@@ -360,6 +380,10 @@ export function transferGroupToPersonal(
 ): { state: EmpireState; error: string | null } {
   const amount = Math.round(amountUsd);
   if (!Number.isFinite(amount) || amount <= 0) return { state: prev, error: "Valor inválido." };
+  const blocked = creditBlockMessage(prev, amount, "Retirada de sócio para o caixa pessoal");
+  if (blocked) return { state: prev, error: blocked };
+  const scandalRep =
+    prev.cashBalanceUsd < 0 ? Math.max(0, prev.reputationScore - 3) : prev.reputationScore;
   const tx = appendCashTransaction(prev, {
     title: "Retirada de sócio para o caixa pessoal do fundador",
     category: "Vida pessoal do fundador",
@@ -369,6 +393,7 @@ export function transferGroupToPersonal(
   return {
     state: {
       ...prev,
+      reputationScore: scandalRep,
       cashBalanceUsd: tx.cashBalanceUsd,
       ledger: tx.ledger,
       personal: appendPersonalTransaction(
@@ -426,11 +451,14 @@ export function applyGameActions(
         }
         state = {
           ...state,
+          reputationScore: Math.max(0, state.reputationScore - 3),
           projects: state.projects.map((p) =>
             p.id === target.id ? { ...p, status: "cancelled" as const } : p,
           ),
         };
-        notes.push(`Obra cancelada: ${target.title}`);
+        notes.push(
+          `Obra cancelada: ${target.title} — ${formatUsdCompact(target.paidUsd)} já pagos foram perdidos (−3 reputação)`,
+        );
         break;
       }
       case "set_division_ceo": {
@@ -578,7 +606,24 @@ export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): Tic
     };
     if (done) {
       state = applyProjectCompletion(state, updated, defaults);
+      if (
+        project.kind === "sede" ||
+        project.kind === "construcao" ||
+        project.kind === "tecnologia"
+      ) {
+        state = {
+          ...state,
+          reputationScore: Math.min(100, state.reputationScore + 2),
+          eventImpactPercent: Number(Math.min(45, state.eventImpactPercent + 0.3).toFixed(1)),
+          lastValuation: null,
+        };
+      }
       triggers.push({
+        consequence: {
+          kind: "project_done",
+          title: `Obra concluída: ${project.title}`,
+          details: `${project.title} (${project.description}) foi concluída por ${formatUsdCompact(project.totalCostUsd)}${project.location ? ` em ${project.location}` : ""}. Efeitos já aplicados pelo sistema: +2 de reputação, +0,3% de valuation e custo de manutenção mensal.`,
+        },
         channel: "axion",
         text: `A obra "${project.title}" ACABOU de ser concluída em ${formatSimDate(state.calendar)}${
           project.onComplete !== "none"
@@ -619,10 +664,24 @@ export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): Tic
   return { state, triggers };
 }
 
-export function buildLifeContext(state: Pick<EmpireState, "projects" | "personal">): string {
+export function buildLifeContext(
+  state: Pick<
+    EmpireState,
+    "projects" | "personal" | "finance" | "cashBalanceUsd" | "pendingConsequences"
+  >,
+): string {
   const building = state.projects.filter((p) => p.status === "building");
   const doneRecent = state.projects.filter((p) => p.status === "done").slice(0, 4);
   const lines: string[] = [];
+  lines.push("SAÚDE FINANCEIRA DA SPACE GROUP:");
+  lines.push(buildFinanceSummary(state));
+  if (state.pendingConsequences.length > 0) {
+    lines.push("Desdobramentos já agendados no futuro:");
+    for (const p of state.pendingConsequences.slice(0, 5)) {
+      lines.push(`- ${formatSimDate(p.dueDate)}: ${p.description}`);
+    }
+  }
+  lines.push("");
   lines.push("OBRAS E PROJETOS EM ANDAMENTO (IDs reais para cancelar):");
   if (building.length === 0) lines.push("- Nenhum.");
   for (const p of building) {
@@ -655,4 +714,48 @@ export function buildLifeContext(state: Pick<EmpireState, "projects" | "personal
     );
   }
   return lines.join("\n");
+}
+
+const PROJECT_UPKEEP_MONTHLY_RATIO = 0.0025;
+const PERSONAL_ASSET_UPKEEP_MONTHLY_RATIO = 0.004;
+
+/** Every finished building and every personal asset keeps costing money each month. */
+export function applyMonthlyUpkeep(prev: EmpireState): EmpireState {
+  let state = prev;
+  const buildingsCost = Math.round(
+    state.projects
+      .filter(
+        (p) =>
+          p.status === "done" &&
+          (p.kind === "sede" || p.kind === "construcao" || p.kind === "tecnologia"),
+      )
+      .reduce((sum, p) => sum + p.totalCostUsd * PROJECT_UPKEEP_MONTHLY_RATIO, 0),
+  );
+  if (buildingsCost > 0) {
+    const tx = appendCashTransaction(state, {
+      title: "Manutenção mensal das instalações e obras entregues",
+      category: "Projetos & Obras",
+      source: "project",
+      amountUsd: -buildingsCost,
+    });
+    state = { ...state, cashBalanceUsd: tx.cashBalanceUsd, ledger: tx.ledger };
+  }
+  const personalCost = Math.round(
+    state.personal.assets.reduce(
+      (sum, a) => sum + a.priceUsd * PERSONAL_ASSET_UPKEEP_MONTHLY_RATIO,
+      0,
+    ),
+  );
+  if (personalCost > 0) {
+    state = {
+      ...state,
+      personal: appendPersonalTransaction(
+        state.personal,
+        state.calendar,
+        "Manutenção do patrimônio pessoal (seguro, tripulação, hangar, condomínio)",
+        -personalCost,
+      ),
+    };
+  }
+  return state;
 }

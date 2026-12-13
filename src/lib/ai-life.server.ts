@@ -6,6 +6,8 @@ import {
   summarizePortfolioForPrompt,
 } from "./ai-simulation.server";
 import { formatSimDate } from "./calendar";
+import type { ConsequenceResult } from "./consequences";
+import type { ConsequenceRequest } from "./finance";
 import { parseGameActions, PERSONAL_CATEGORIES, type GameAction } from "./game-actions";
 import type {
   AcquiredCompany,
@@ -276,5 +278,139 @@ export async function generatePersonalIdeasAi(params: {
     })),
     error: null,
     aiMeta: aiRes.meta,
+  };
+}
+
+const clampNum = (min: number, max: number) =>
+  z
+    .number()
+    .finite()
+    .transform((v) => Math.min(max, Math.max(min, v)));
+
+const ConsequenceSchema = z.object({
+  headline: z
+    .string()
+    .min(3)
+    .transform((v) => v.slice(0, 160)),
+  narrative: z
+    .string()
+    .min(10)
+    .transform((v) => v.slice(0, 700)),
+  cashDeltaUsd: clampNum(-15e9, 15e9).catch(0),
+  reputationDelta: clampNum(-12, 12).catch(0),
+  valuationDeltaPercent: clampNum(-6, 6).catch(0),
+  followUps: z
+    .array(
+      z.object({
+        inDays: clampNum(2, 120),
+        description: z
+          .string()
+          .min(8)
+          .transform((v) => v.slice(0, 300)),
+      }),
+    )
+    .max(2)
+    .catch([]),
+  reaction: z
+    .object({
+      channel: z.enum(["axion", "sofia"]),
+      content: z
+        .string()
+        .min(3)
+        .transform((v) => v.slice(0, 600)),
+    })
+    .nullable()
+    .catch(null),
+});
+
+export async function evaluateConsequenceAi(params: {
+  request: ConsequenceRequest;
+  core: SpaceCoreConfig;
+  acquisitions: AcquiredCompany[];
+  spaceGroupRank: number;
+  spaceGroupMarketCapUsd: number;
+  reputationScore: number;
+  cashBalanceUsd: number;
+  simDate: SimCalendarDate;
+  financeSummary: string;
+  divisionsSummary?: string | undefined;
+  lifeContext?: string | undefined;
+  recentConsequences: string[];
+  apiKeys?: string[] | undefined;
+}): Promise<{ result: ConsequenceResult | null; error: string | null }> {
+  const portfolioText = summarizePortfolioForPrompt(
+    params.core,
+    params.acquisitions,
+    params.spaceGroupRank,
+    params.spaceGroupMarketCapUsd,
+    params.reputationScore,
+    params.cashBalanceUsd,
+    params.simDate,
+  );
+
+  const systemPrompt = [
+    `Você é o MOTOR DE CONSEQUÊNCIAS do simulador da ${params.core.groupName}. Nada que o dono faz (ou deixa de fazer) passa em branco: toda ação gera reação no mundo.`,
+    "Receba o que aconteceu e devolva os EFEITOS INDIRETOS e SECUNDÁRIOS realistas: reação de mercado, imprensa, fãs, funcionários, acionistas, concorrentes, governo, credores, atletas, parceiros. O custo direto da ação JÁ foi cobrado pelo sistema — não repita.",
+    "Calibre os números pelo porte REAL do que está em jogo (uma obra de US$ 50 mi não derruba um conglomerado de centenas de bilhões; vender uma marca icônica ou ficar insolvente mexe forte). Pode ser positivo ou negativo, conforme a lógica da situação. Evite zero, a não ser que seja realmente irrelevante.",
+    "Limites: cashDeltaUsd entre -15e9 e 15e9 (efeito em caixa: multa, receita extra, indenização, perda de contrato, bônus), reputationDelta entre -12 e 12, valuationDeltaPercent entre -6 e 6.",
+    "followUps: até 2 desdobramentos futuros que vão acontecer de verdade daqui a N dias simulados (ex.: processo judicial, auditoria, saída de executivo, proposta de compra, resultado da campanha). Cada um: { inDays (2 a 120), description (o que vai acontecer, como situação concreta a ser avaliada depois) }. " +
+      (params.request.isFollowUp
+        ? "ESTE pedido já é um desdobramento agendado: followUps deve ser []."
+        : "Use followUps quando fizer sentido; senão []."),
+    "reaction: opcional — Axion (bastidores, amigo de bar) ou Sofia (esposa e Co-CEO) mandando uma mensagem curta de WhatsApp reagindo a isso, em português natural, sem lista. Use null se não houver reação natural.",
+    "Evite repetir efeitos já listados em 'Consequências recentes'. Escreva tudo em português do Brasil.",
+    'Responda ESTRITAMENTE em JSON: { "headline": string, "narrative": string, "cashDeltaUsd": number, "reputationDelta": number, "valuationDeltaPercent": number, "followUps": [ { "inDays": number, "description": string } ], "reaction": { "channel": "axion"|"sofia", "content": string } | null }.',
+    "",
+    "CONTEXTO ATUAL:",
+    portfolioText,
+    "",
+    "Saúde financeira:",
+    params.financeSummary,
+    ...(params.divisionsSummary ? ["", "Divisões:", params.divisionsSummary] : []),
+    ...(params.lifeContext ? ["", params.lifeContext] : []),
+    ...(params.recentConsequences.length > 0
+      ? ["", "Consequências recentes (não repita):", ...params.recentConsequences]
+      : []),
+  ].join("\n");
+
+  const userPrompt = [
+    `Data no simulador: ${formatSimDate(params.simDate)}`,
+    `Tipo: ${params.request.kind}`,
+    `O que aconteceu: ${params.request.title}`,
+    `Detalhes: ${params.request.details}`,
+    "",
+    "Gere as consequências.",
+  ].join("\n");
+
+  const aiRes = await callSpaceAi({
+    systemPrompt,
+    userPrompt,
+    expectJson: true,
+    temperature: 0.85,
+    thinkingLevel: "low",
+    maxOutputTokens: 3072,
+    apiKeys: params.apiKeys,
+  });
+  if (!aiRes) return { result: null, error: "Nenhuma chave de IA conectada." };
+
+  let raw: unknown = null;
+  try {
+    raw = extractJsonFromAiText(aiRes.text);
+  } catch {
+    raw = null;
+  }
+  const parsed = ConsequenceSchema.safeParse(raw);
+  if (!parsed.success) return { result: null, error: "Resposta fora do formato." };
+  return {
+    result: {
+      headline: parsed.data.headline,
+      narrative: parsed.data.narrative,
+      cashDeltaUsd: Math.round(parsed.data.cashDeltaUsd),
+      reputationDelta: Math.round(parsed.data.reputationDelta * 10) / 10,
+      valuationDeltaPercent: Math.round(parsed.data.valuationDeltaPercent * 10) / 10,
+      followUps: params.request.isFollowUp ? [] : parsed.data.followUps,
+      reaction: parsed.data.reaction,
+    },
+    error: null,
   };
 }

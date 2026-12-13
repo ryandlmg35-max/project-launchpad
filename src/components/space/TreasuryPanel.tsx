@@ -55,6 +55,9 @@ const SOURCE_LABELS: Record<TransactionSource, string> = {
   project: "Obras & Projetos",
   personal: "Vida do Ryan",
   initiative: "Iniciativa IA",
+  consequence: "Consequência",
+  interest: "Juros da dívida",
+  liquidation: "Liquidação forçada",
 };
 
 export function TreasuryPanel({

@@ -138,6 +138,7 @@ export interface CorporateEvent {
   mode: "autonomous" | "challenge";
   options: CorporateEventOption[];
   status: "active" | "resolved";
+  ignoredDays?: number | undefined;
   outcome?: CorporateEventOutcome | undefined;
 }
 
@@ -214,7 +215,10 @@ export type TransactionSource =
   | "monthly-closing"
   | "project"
   | "personal"
-  | "initiative";
+  | "initiative"
+  | "consequence"
+  | "interest"
+  | "liquidation";
 
 export interface FinancialTransaction {
   id: string;
@@ -283,6 +287,58 @@ export interface EmpireState {
   closedMonths: MonthlyClosingReport[];
   projects: EmpireProject[];
   personal: PersonalLife;
+  finance: FinanceHealth;
+  consequenceLog: ConsequenceRecord[];
+  pendingConsequences: PendingConsequence[];
+  gameOver: { reason: string; at: SimCalendarDate } | null;
+}
+
+export type CreditRating = "AAA" | "AA" | "A" | "BBB" | "BB" | "B" | "CCC" | "D";
+
+export interface FinanceHealth {
+  creditLimitUsd: number;
+  rating: CreditRating;
+  daysInDebt: number;
+  insolventDays: number;
+  interestAccruedUsd: number;
+  totalInterestPaidUsd: number;
+  forcedSales: number;
+}
+
+export type ConsequenceKind =
+  | "chat_action"
+  | "acquisition"
+  | "divestment"
+  | "project_done"
+  | "project_cancelled"
+  | "personal_spend"
+  | "executive_change"
+  | "payroll"
+  | "event_ignored"
+  | "finance"
+  | "follow_up"
+  | "other";
+
+export interface ConsequenceRecord {
+  id: string;
+  kind: ConsequenceKind;
+  title: string;
+  headline: string;
+  narrative: string;
+  cashDeltaUsd: number;
+  reputationDelta: number;
+  valuationDeltaPercent: number;
+  simDate: SimCalendarDate;
+  createdAt: string;
+}
+
+export interface PendingConsequence {
+  id: string;
+  title: string;
+  description: string;
+  dueOrdinal: number;
+  dueDate: SimCalendarDate;
+  sourceTitle: string;
 }
 
 export type ProjectKind = "sede" | "construcao" | "campanha" | "tecnologia" | "evento" | "outro";

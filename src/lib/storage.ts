@@ -1,6 +1,13 @@
 import { z } from "zod";
+import { createInitialFinance } from "./finance";
 import { createInitialPersonalLife } from "./game-actions";
-import type { AcquiredCompany, EmpireState, PersonalLife, SpaceCoreConfig } from "./types";
+import type {
+  AcquiredCompany,
+  EmpireState,
+  FinanceHealth,
+  PersonalLife,
+  SpaceCoreConfig,
+} from "./types";
 
 const STORAGE_KEY = "space-group-empire-state-v6";
 export const INITIAL_TREASURY_CASH_USD = 18_500_000_000;
@@ -277,6 +284,10 @@ export function createInitialEmpireState(): EmpireState {
     closedMonths: [],
     projects: [],
     personal: createInitialPersonalLife(),
+    finance: createInitialFinance(),
+    consequenceLog: [],
+    pendingConsequences: [],
+    gameOver: null,
     history: [
       {
         timestamp: now,
@@ -340,7 +351,28 @@ const EmpireStateSchema = z.object({
   closedMonths: z.array(z.any()).default([]),
   projects: z.array(z.any()).default([]),
   personal: z.any().nullable().optional(),
+  finance: z.any().nullable().optional(),
+  consequenceLog: z.array(z.any()).default([]),
+  pendingConsequences: z.array(z.any()).default([]),
+  gameOver: z.any().nullable().optional(),
 });
+
+function normalizeFinance(value: unknown): FinanceHealth {
+  const base = createInitialFinance();
+  if (!value || typeof value !== "object") return base;
+  const v = value as Partial<FinanceHealth>;
+  const num = (x: unknown, fallback: number) =>
+    typeof x === "number" && Number.isFinite(x) ? x : fallback;
+  return {
+    creditLimitUsd: num(v.creditLimitUsd, base.creditLimitUsd),
+    rating: typeof v.rating === "string" ? (v.rating as FinanceHealth["rating"]) : base.rating,
+    daysInDebt: num(v.daysInDebt, 0),
+    insolventDays: num(v.insolventDays, 0),
+    interestAccruedUsd: num(v.interestAccruedUsd, 0),
+    totalInterestPaidUsd: num(v.totalInterestPaidUsd, 0),
+    forcedSales: num(v.forcedSales, 0),
+  };
+}
 
 function normalizePersonal(value: unknown): PersonalLife {
   const base = createInitialPersonalLife();
@@ -364,6 +396,10 @@ function finalizeParsedState(data: z.infer<typeof EmpireStateSchema>): EmpireSta
     sofiaMessages: Array.isArray(base.sofiaMessages) ? base.sofiaMessages : [],
     projects: Array.isArray(base.projects) ? base.projects : [],
     personal: normalizePersonal(data.personal),
+    finance: normalizeFinance(data.finance),
+    consequenceLog: Array.isArray(base.consequenceLog) ? base.consequenceLog : [],
+    pendingConsequences: Array.isArray(base.pendingConsequences) ? base.pendingConsequences : [],
+    gameOver: data.gameOver && typeof data.gameOver === "object" ? data.gameOver : null,
   };
 }
 

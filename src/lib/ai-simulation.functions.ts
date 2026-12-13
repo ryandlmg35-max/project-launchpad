@@ -1,7 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerAiAvailability, probeAiKeyPool } from "./ai-provider.server";
-import { generatePersonalIdeasAi, runCharacterInitiative } from "./ai-life.server";
+import {
+  evaluateConsequenceAi,
+  generatePersonalIdeasAi,
+  runCharacterInitiative,
+} from "./ai-life.server";
 import {
   generateMonthlyClosingReport,
   resolveCorporateEvent,
@@ -325,4 +329,47 @@ export const generatePersonalIdeas = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     return generatePersonalIdeasAi(data);
+  });
+
+export const evaluateConsequence = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        request: z.object({
+          kind: z.enum([
+            "chat_action",
+            "acquisition",
+            "divestment",
+            "project_done",
+            "project_cancelled",
+            "personal_spend",
+            "executive_change",
+            "payroll",
+            "event_ignored",
+            "finance",
+            "follow_up",
+            "other",
+          ]),
+          title: z.string().min(2).max(300),
+          details: z.string().min(2).max(1800),
+          isFollowUp: z.boolean().optional(),
+          followUpId: z.string().optional(),
+        }),
+        core: SpaceCoreSchema,
+        acquisitions: z.array(AcquiredCompanySchema).max(200),
+        spaceGroupRank: z.number().int().min(1),
+        spaceGroupMarketCapUsd: z.number().finite().min(0),
+        reputationScore: z.number().finite().min(0).max(100),
+        cashBalanceUsd: z.number().finite(),
+        simDate: SimDateSchema,
+        financeSummary: z.string().max(1500),
+        divisionsSummary: z.string().max(2500).optional(),
+        lifeContext: z.string().max(4000).optional(),
+        recentConsequences: z.array(z.string().max(300)).max(8),
+        apiKeys: ApiKeysSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return evaluateConsequenceAi(data);
   });
