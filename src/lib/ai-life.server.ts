@@ -380,7 +380,7 @@ export async function evaluateConsequenceAi(params: {
       (params.request.isFollowUp
         ? "ESTE pedido já é um desdobramento agendado: followUps deve ser []."
         : "Use followUps quando fizer sentido; senão []."),
-    "reaction: opcional — Axion (bastidores, amigo de bar) ou Sofia (esposa e Co-CEO) mandando uma mensagem curta de WhatsApp reagindo a isso, em português natural, sem lista. Use null se não houver reação natural.",
+    "reaction: deixe null em quase todos os casos rotineiros. Só preencha se for algo realmente grande: Sofia para temas pessoais/casal/caixa negativo, ou Axion EXCLUSIVAMENTE em crises graves, escândalos pesados ou insolvência (NUNCA mande mensagem banal para o Axion).",
     "newFact: opcional — se isso criou um fato marcante e permanente no universo (ex.: rivalidade, aliança, escândalo, marco), devolva { category ('alianca'|'rivalidade'|'politica'|'escandalo'|'pessoal'|'marco'|'segredo'), title, detail }; senão null.",
     "relationshipDelta: opcional — se isso mexer no humor da Sofia, lealdade do Axion ou confiança do Conselho, devolva { sofiaMood, axionLoyalty, boardConfidence } (entre -15 e +15); senão null.",
     "Evite repetir efeitos já listados em 'Consequências recentes'. Escreva tudo em português do Brasil.",

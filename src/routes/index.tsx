@@ -195,6 +195,11 @@ function SpaceGroupTerminal() {
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [mapTarget, setMapTarget] = useState<HqMapTarget | null>(null);
   const [unreadChats, setUnreadChats] = useState<Partial<Record<ChatChannelId, number>>>({});
+  const [allowProactive, setAllowProactive] = useState<Record<ChatChannelId, boolean>>({
+    axion: false,
+    sofia: true,
+    boardroom: false,
+  });
   const [generatingIdeas, setGeneratingIdeas] = useState(false);
   const [activeChatChannel, setActiveChatChannel] = useState<ChatChannelId>("axion");
   const [sendingChatChannel, setSendingChatChannel] = useState<ChatChannelId | null>(null);
@@ -209,6 +214,15 @@ function SpaceGroupTerminal() {
     Array<{ channel: "axion" | "sofia"; trigger: string; isPeriodic: boolean }>
   >([]);
   const lastUserSpokeAtRef = useRef(Date.now());
+  const lastSpokeByChannelRef = useRef<Record<ChatChannelId, number>>({
+    axion: 0,
+    sofia: 0,
+    boardroom: 0,
+  });
+  const allowProactiveRef = useRef(allowProactive);
+  allowProactiveRef.current = allowProactive;
+  const sendingChatChannelRef = useRef<ChatChannelId | null>(null);
+  sendingChatChannelRef.current = sendingChatChannel;
   const lastAuditAttemptRef = useRef(0);
   const consequenceInFlightRef = useRef(false);
   const consequenceQueueRef = useRef<ConsequenceRequest[]>([]);
@@ -602,7 +616,25 @@ function SpaceGroupTerminal() {
       }
 
       const ev = res.event;
-      const proactive = res.proactiveMessage;
+      const rawProactive = res.proactiveMessage;
+      const canAcceptWorldProactive = (() => {
+        if (!rawProactive) return false;
+        const ch = rawProactive.channel;
+        const recentMs = Date.now() - lastSpokeByChannelRef.current[ch];
+        if (sendingChatChannelRef.current === ch || recentMs < 120_000) return false;
+        const thread =
+          ch === "axion"
+            ? liveSnapshotRef.current.empire.axionMessages
+            : ch === "sofia"
+              ? liveSnapshotRef.current.empire.sofiaMessages
+              : liveSnapshotRef.current.empire.boardMessages;
+        const lastMsg = thread[thread.length - 1];
+        if (lastMsg?.role === "assistant" && lastMsg.proactive) return false;
+        if (ch === "axion") return ev.severity === "critico";
+        if (ch === "sofia") return allowProactiveRef.current.sofia;
+        return allowProactiveRef.current.boardroom && ev.severity === "critico";
+      })();
+      const proactive = canAcceptWorldProactive ? rawProactive : undefined;
 
       setEmpire((prev) => {
         let nextImpact = prev.eventImpactPercent;
@@ -663,6 +695,7 @@ function SpaceGroupTerminal() {
             speaker: proactive.speaker,
             content: proactive.content,
             timestamp: new Date().toISOString(),
+            proactive: true,
             aiMeta: res.aiMeta,
           };
           if (proactive.channel === "axion") nextAxion.push(msgObj);
@@ -748,8 +781,32 @@ function SpaceGroupTerminal() {
       if (next) setTimeout(() => consequenceMutation.mutate(next), 400);
     },
     onSuccess: ({ req, res }) => {
-      const result = res.result;
-      if (!result) return;
+      const rawResult = res.result;
+      if (!rawResult) return;
+      const keepReaction = (() => {
+        const react = rawResult.reaction;
+        if (!react) return false;
+        // Never double-text right after a chat turn
+        if (req.kind === "chat_action") return false;
+        const ch = react.channel;
+        if (sendingChatChannelRef.current === ch) return false;
+        if (Date.now() - lastSpokeByChannelRef.current[ch] < 120_000) return false;
+        const thread =
+          ch === "axion"
+            ? liveSnapshotRef.current.empire.axionMessages
+            : liveSnapshotRef.current.empire.sofiaMessages;
+        const lastMsg = thread[thread.length - 1];
+        if (lastMsg?.role === "assistant" && lastMsg.proactive) return false;
+        if (ch === "axion") {
+          return (
+            allowProactiveRef.current.axion ||
+            req.kind === "finance" ||
+            req.kind === "event_ignored"
+          );
+        }
+        return allowProactiveRef.current.sofia;
+      })();
+      const result = keepReaction ? rawResult : { ...rawResult, reaction: null };
       setEmpire((prev) => {
         const next = applyConsequenceResult(prev, req, result);
         if (result.valuationDeltaPercent === 0) return next;
@@ -858,6 +915,7 @@ function SpaceGroupTerminal() {
     },
     onSuccess: ({ vars, res }) => {
       if (!res.speak || !res.reply) return;
+      if (Date.now() - lastSpokeByChannelRef.current[vars.channel] < 60_000) return;
       const snap = liveSnapshotRef.current;
       const ctx = { requestedBy: res.speaker, divisionDefaults: snap.divisionDefaults };
       const preview = applyGameActions(snap.empire, res.actions, ctx);
@@ -916,6 +974,11 @@ function SpaceGroupTerminal() {
   const fireInitiative = useCallback(
     (channel: "axion" | "sofia", trigger: string, isPeriodic: boolean) => {
       if (!aiAvailableRef.current) return;
+      // Never interrupt an active conversation on that channel
+      if (sendingChatChannelRef.current === channel) return;
+      if (Date.now() - lastSpokeByChannelRef.current[channel] < 120_000) return;
+      if (channel === "axion" && (isPeriodic || !allowProactiveRef.current.axion)) return;
+      if (channel === "sofia" && !allowProactiveRef.current.sofia) return;
       const job = { channel, trigger, isPeriodic };
       if (initiativeInFlightRef.current) {
         if (!isPeriodic && initiativeQueueRef.current.length < 4) {
@@ -929,7 +992,7 @@ function SpaceGroupTerminal() {
     [],
   );
 
-  // Characters decide on their own to text the boss (complain, tease, warn, flirt...)
+  // Spontaneous check-ins: Sofia only (Axion stays focused on projects unless you text him or a critical crisis hits)
   useEffect(() => {
     if (!hydrated || !aiAvailable) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -941,27 +1004,24 @@ function SpaceGroupTerminal() {
             (typeof document !== "undefined" && document.hidden) ||
             initiativeInFlightRef.current ||
             Boolean(snap.empire.pendingMonthlyClosing) ||
-            Boolean(snap.empire.gameOver);
+            Boolean(snap.empire.gameOver) ||
+            !allowProactiveRef.current.sofia ||
+            sendingChatChannelRef.current === "sofia" ||
+            Date.now() - lastSpokeByChannelRef.current.sofia < 120_000;
           if (!blocked) {
-            const endsWithAssistantPair = (thread: Array<{ role: string }>) =>
-              thread.length >= 2 &&
-              thread[thread.length - 1]?.role === "assistant" &&
-              thread[thread.length - 2]?.role === "assistant";
-            const candidates: Array<"axion" | "sofia"> = [];
-            if (!endsWithAssistantPair(snap.empire.axionMessages)) candidates.push("axion");
-            if (!endsWithAssistantPair(snap.empire.sofiaMessages)) candidates.push("sofia");
-            const pick = candidates[Math.floor(Math.random() * candidates.length)];
-            if (pick) {
+            const lastSofia = snap.empire.sofiaMessages[snap.empire.sofiaMessages.length - 1];
+            const alreadyWaitingReply = lastSofia?.role === "assistant" && lastSofia.proactive;
+            if (!alreadyWaitingReply) {
               fireInitiative(
-                pick,
-                "Nenhum evento específico: você sentiu vontade de mandar mensagem agora. Use o que está acontecendo de verdade no contexto.",
+                "sofia",
+                "Nenhum evento específico: você sentiu vontade de mandar mensagem agora para o Ryan. Use o que está acontecendo de verdade no contexto e no clima de vocês.",
                 true,
               );
             }
           }
           schedule();
         },
-        60_000 + Math.floor(Math.random() * 90_000),
+        150_000 + Math.floor(Math.random() * 120_000),
       );
     };
     schedule();
@@ -1712,6 +1772,7 @@ function SpaceGroupTerminal() {
     });
 
     lastUserSpokeAtRef.current = Date.now();
+    lastSpokeByChannelRef.current[channel] = Date.now();
     setUnreadChats((prev) => (prev[channel] ? { ...prev, [channel]: 0 } : prev));
     chatMutation.mutate({ channel, messageText, historyBeforeTurn });
   };
@@ -1766,11 +1827,13 @@ function SpaceGroupTerminal() {
       title: `Gasto pessoal: ${idea.title}`,
       details: `O fundador gastou ${formatUsdCompact(idea.priceUsd)} em "${idea.title}" (${idea.description}), pago pelo caixa ${payFrom === "group" ? "da Space Group" : "pessoal"}. Caixa da Space agora: ${formatUsdCompact(liveSnapshotRef.current.empire.cashBalanceUsd)}.`,
     });
-    fireInitiative(
-      idea.withSofia ? "sofia" : "axion",
-      `O chefe acabou de decidir/pagar: "${idea.title}" (${idea.description}) por ${formatUsdCompact(idea.priceUsd)}, pago pelo caixa ${payFrom === "group" ? "da Space Group" : "pessoal dele"}.`,
-      false,
-    );
+    if (idea.withSofia) {
+      fireInitiative(
+        "sofia",
+        `O chefe acabou de decidir/pagar: "${idea.title}" (${idea.description}) por ${formatUsdCompact(idea.priceUsd)}, pago pelo caixa ${payFrom === "group" ? "da Space Group" : "pessoal dele"}.`,
+        false,
+      );
+    }
   };
 
   const handleTransferToPersonal = (amountUsd: number) => {
@@ -2309,6 +2372,10 @@ function SpaceGroupTerminal() {
               onResetChannel={handleResetChatChannel}
               unread={unreadChats}
               relationships={empire.relationships}
+              allowProactive={allowProactive}
+              onToggleProactive={(ch) =>
+                setAllowProactive((prev) => ({ ...prev, [ch]: !prev[ch] }))
+              }
             />
           </TabsContent>
 

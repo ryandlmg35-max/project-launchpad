@@ -927,10 +927,6 @@ export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): Tic
     const crossed = [25, 50, 75].find((m) => pct >= m && lastMilestone < m);
     if (crossed && !done) {
       lastMilestone = crossed;
-      triggers.push({
-        channel: "axion",
-        text: `A obra "${project.title}" chegou a ${crossed}% (${progressDays}/${project.durationDays} dias, ${formatUsdCompact(paid)} já pagos de ${formatUsdCompact(project.totalCostUsd)}).`,
-      });
     }
 
     const updated: EmpireProject = {
@@ -982,10 +978,10 @@ export function tickWorldDay(prev: EmpireState, defaults: DivisionDefaults): Tic
     }
     const progressDays = act.progressDays + 1;
     const done = progressDays >= act.durationDays;
-    if (done) {
+    if (done && act.withSofia) {
       triggers.push({
-        channel: act.withSofia ? "sofia" : "axion",
-        text: `O programa pessoal "${act.title}" (${act.description}) acabou de terminar${act.withSofia ? ", e você viveu isso junto com o fundador" : ""}.`,
+        channel: "sofia",
+        text: `O programa pessoal "${act.title}" (${act.description}) acabou de terminar, e você viveu isso junto com o fundador.`,
       });
     }
     nextActivities.push({ ...act, progressDays, status: done ? "done" : "ongoing" });

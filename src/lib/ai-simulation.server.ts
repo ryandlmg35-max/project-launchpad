@@ -317,7 +317,7 @@ export async function runAutonomousWorldPulse(params: {
     "Escolha 'mode':",
     "- 'autonomous' (na maioria das vezes): já aconteceu e aplica automaticamente o impacto no caixa, valuation e reputação sem exigir aprovação do CEO.",
     "- 'challenge' (quando surgir uma decisão importante opcional para o CEO): briefing rico + 2 a 3 opções dinâmicas.",
-    "Se fizer sentido orgânico, inclua 'proactiveMessage' de Axion (papo solto de amigo/fixer), Sofia (esposa natural de WhatsApp) ou Conselho reagindo ao evento — ou null.",
+    "Deixe 'proactiveMessage' como null na maioria dos eventos rotineiros. Só preencha 'proactiveMessage' para a Sofia quando fizer sentido pessoal/emocional, ou para o Axion EXCLUSIVAMENTE em eventos de gravidade 'critico' (nunca mande coisa banal pro Axion).",
     "Responda ESTRITAMENTE em JSON válido com: mode ('autonomous'|'challenge'), title, severity ('critico'|'alto'|'oportunidade'|'regulatorio'), affectedAsset, category, briefing, headline, narrative, valuationDeltaPercent (-6..+6.5), reputationDelta (-12..+12), cashDeltaUsd (número inteiro em USD, positivo ou negativo), cashReason (string curta), options (se challenge), proactiveMessage ({channel, speaker, content} ou null).",
   ].join("\n");
 

@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Heart, Loader2, Lock, Send, ShieldAlert, Sparkles, Trash2, User } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  Bot,
+  Heart,
+  Loader2,
+  Lock,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  User,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +29,8 @@ interface BoardroomChatProps {
   onResetChannel: (channel: ChatChannelId) => void;
   unread?: Partial<Record<ChatChannelId, number>> | undefined;
   relationships?: RelationshipMeters | undefined;
+  allowProactive?: Record<ChatChannelId, boolean> | undefined;
+  onToggleProactive?: ((channel: ChatChannelId) => void) | undefined;
 }
 
 interface ChannelMeta {
@@ -109,6 +123,8 @@ export function BoardroomChat({
   onResetChannel,
   unread,
   relationships,
+  allowProactive,
+  onToggleProactive,
 }: BoardroomChatProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -236,18 +252,49 @@ export function BoardroomChat({
             </div>
           </div>
 
-          {messages.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onResetChannel(currentMeta.id)}
-              className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-destructive"
-              title="Limpar conversa deste canal"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Limpar
-            </Button>
-          )}
+          <div className="flex items-center gap-1.5">
+            {allowProactive && onToggleProactive && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onToggleProactive(currentMeta.id)}
+                className={`h-8 gap-1.5 text-xs ${
+                  allowProactive[currentMeta.id]
+                    ? "border-emerald/40 bg-emerald/10 text-emerald hover:bg-emerald/20"
+                    : "text-muted-foreground"
+                }`}
+                title={
+                  allowProactive[currentMeta.id]
+                    ? "Clique para silenciar mensagens espontâneas neste canal"
+                    : "Silenciado: só fala quando você chama (ou emergência crítica)"
+                }
+              >
+                {allowProactive[currentMeta.id] ? (
+                  <>
+                    <Bell className="h-3.5 w-3.5" />
+                    Espontâneas: ON
+                  </>
+                ) : (
+                  <>
+                    <BellOff className="h-3.5 w-3.5" />
+                    Só quando chamar
+                  </>
+                )}
+              </Button>
+            )}
+            {messages.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onResetChannel(currentMeta.id)}
+                className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-destructive"
+                title="Limpar conversa deste canal"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Limpar
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Messages */}
