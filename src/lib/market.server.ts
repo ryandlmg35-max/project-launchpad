@@ -17,7 +17,6 @@ interface CachedCatalog {
 }
 
 let catalogCache: CachedCatalog | null = null;
-let inFlightCatalogPromise: Promise<CachedCatalog> | null = null;
 
 /**
  * Fallback snapshot recorded from CompaniesMarketCap on 2026-12-12.
@@ -265,13 +264,8 @@ export async function getGlobalCatalog(forceRefresh = false): Promise<CachedCata
     return catalogCache;
   }
 
-  if (!inFlightCatalogPromise) {
-    inFlightCatalogPromise = fetchLiveCatalog().finally(() => {
-      inFlightCatalogPromise = null;
-    });
-  }
-
-  return inFlightCatalogPromise;
+  // Each request fetches on its own: the server cannot share a pending promise across requests.
+  return fetchLiveCatalog();
 }
 
 export async function getGlobalRankingPage(

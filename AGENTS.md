@@ -33,3 +33,5 @@ use the editor.
 - Web search goes through the Firecrawl connector via the Lovable gateway in `src/lib/search.server.ts`; why: managed credentials, no provider key in code.
 - Server logic lives in `src/lib/<feature>.functions.ts` (server fns) + `<feature>.server.ts` (helpers); why: keeps secrets out of the client bundle as the app grows.
 - DB writes happen server-side with the admin client; tables expose read-only RLS to visitors unless sign-in is added; why: no auth yet.
+
+- Never share a pending Promise across requests in server code (module-level in-flight caches); why: the worker drops cross-request settlement and the page goes blank. Cache resolved values only.
